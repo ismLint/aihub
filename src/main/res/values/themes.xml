@@ -1,9 +1,111 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.AIHub" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+<resources>
+    <style name="Theme.AIHub" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/auth_lavender</item>
+        <item name="colorOnPrimary">@color/auth_button_text</item>
+        <item name="colorSecondary">@color/auth_lavender</item>
+        <item name="colorSurface">@color/auth_background</item>
+        <item name="colorOnSurface">@color/auth_text</item>
+        <item name="colorError">@color/auth_error</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/auth_background</item>
+        <item name="android:navigationBarColor">@color/auth_background</item>
+        <item name="android:windowBackground">@color/auth_background</item>
+        <item name="android:windowActionModeOverlay">true</item>
     </style>
 
-    <style name="Theme.AIHub" parent="Base.Theme.AIHub" />
+    <style name="Widget.AIHub.AuthInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="hintEnabled">false</item>
+        <item name="boxBackgroundColor">@color/auth_field_background</item>
+        <item name="boxStrokeColor">@color/auth_input_stroke</item>
+        <item name="boxStrokeWidth">1dp</item>
+        <item name="boxStrokeWidthFocused">1dp</item>
+        <item name="boxCornerRadiusTopStart">@dimen/auth_input_corner_radius</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/auth_input_corner_radius</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/auth_input_corner_radius</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/auth_input_corner_radius</item>
+        <item name="startIconTint">@color/auth_field_hint</item>
+        <item name="endIconTint">@color/auth_field_hint</item>
+    </style>
+
+    <style name="Widget.AIHub.AuthInputEditText" parent="Widget.Material3.TextInputEditText.OutlinedBox">
+        <item name="android:textColor">@color/auth_field_text</item>
+        <item name="android:textColorHint">@color/auth_field_hint</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+    </style>
+
+    <style name="Widget.AIHub.AuthButton" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/auth_lavender</item>
+        <item name="android:textColor">@color/auth_button_text</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="cornerRadius">26dp</item>
+        <item name="elevation">0dp</item>
+    </style>
+
+    <style name="Widget.AIHub.AuthCheckbox" parent="Widget.Material3.CompoundButton.CheckBox">
+        <item name="buttonTint">@color/auth_text</item>
+        <item name="android:buttonTint">@color/auth_text</item>
+    </style>
+
+    <style name="TextAppearance.AIHub.AuthBrand" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">30sp</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textColor">@color/auth_text</item>
+    </style>
+
+    <style name="TextAppearance.AIHub.AuthSubtitle" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:letterSpacing">0.03</item>
+        <item name="android:textColor">@color/auth_text</item>
+    </style>
+
+    <style name="TextAppearance.AIHub.AuthLabel" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">11sp</item>
+        <item name="android:textColor">@color/auth_label</item>
+    </style>
+
+    <style name="TextAppearance.AIHub.AuthLink" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+        <item name="android:textColor">@color/auth_text</item>
+    </style>
+
+    <style name="TextAppearance.AIHub.AuthTerms" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textColor">@color/auth_text</item>
+    </style>
+
+    <style name="TextAppearance.AIHub.AuthError" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textColor">@color/auth_error</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="TextAppearance.AIHub.Body" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/auth_text</item>
+    </style>
+
+    <style name="TextAppearance.AIHub.HomeBrand" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">monospace</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item>
+    </style>
+    <style name="TextAppearance.AIHub.HomeModel" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">sans</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item>
+    </style>
+    <style name="TextAppearance.AIHub.HomeWelcome" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">monospace</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item><item name="android:lineSpacingExtra">4dp</item>
+    </style>
+    <style name="TextAppearance.AIHub.DrawerItem" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">monospace</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item>
+    </style>
 </resources>

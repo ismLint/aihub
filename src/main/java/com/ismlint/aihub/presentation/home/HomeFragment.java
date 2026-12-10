@@ -1,0 +1,103 @@
+package com.ismlint.aihub.presentation.home;
+
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModelProvider;
+
+import com.google.android.material.snackbar.Snackbar;
+import com.ismlint.aihub.AIHubApplication;
+import com.ismlint.aihub.R;
+import com.ismlint.aihub.data.chat.ChatMessage;
+import com.ismlint.aihub.databinding.FragmentHomeBinding;
+
+import java.util.List;
+
+public final class HomeFragment extends Fragment {
+    private FragmentHomeBinding binding;
+    private HomeViewModel viewModel;
+
+    @Nullable @Override
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+                             @Nullable Bundle savedInstanceState) {
+        binding = FragmentHomeBinding.inflate(inflater, container, false);
+        return binding.getRoot();
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        HomeViewModelFactory factory = new HomeViewModelFactory(
+                ((AIHubApplication) requireActivity().getApplication()).getAppContainer().chatRepository);
+        viewModel = new ViewModelProvider(this, factory).get(HomeViewModel.class);
+
+        binding.menuButton.setOnClickListener(v -> binding.homeDrawer.openDrawer(Gravity.START));
+        binding.drawerHome.setOnClickListener(v -> binding.homeDrawer.closeDrawer(Gravity.START));
+        binding.modelSelector.setOnClickListener(v -> showModelPicker());
+        binding.profileButton.setOnClickListener(v -> Snackbar.make(binding.getRoot(),
+                R.string.profile_demo_message, Snackbar.LENGTH_SHORT).show());
+        binding.addImageButton.setOnClickListener(v -> Snackbar.make(binding.getRoot(),
+                R.string.image_demo_message, Snackbar.LENGTH_SHORT).show());
+        binding.sendButton.setOnClickListener(v -> send());
+        binding.messageInput.setOnEditorActionListener((v, actionId, event) -> {
+            send();
+            return true;
+        });
+
+        viewModel.getSelectedModel().observe(getViewLifecycleOwner(), binding.modelName::setText);
+        viewModel.getMessages().observe(getViewLifecycleOwner(), this::renderMessages);
+    }
+
+    private void showModelPicker() {
+        androidx.appcompat.widget.PopupMenu menu = new androidx.appcompat.widget.PopupMenu(
+                requireContext(), binding.modelSelector);
+        String[] models = getResources().getStringArray(R.array.ai_models);
+        for (String model : models) menu.getMenu().add(model).setOnMenuItemClickListener(item -> {
+            viewModel.selectModel(item.getTitle().toString());
+            return true;
+        });
+        menu.show();
+    }
+
+    private void send() {
+        viewModel.sendMessage(binding.messageInput.getText().toString());
+        binding.messageInput.setText("");
+    }
+
+    private void renderMessages(@NonNull List<ChatMessage> messages) {
+        binding.messagesContainer.removeAllViews();
+        if (messages.isEmpty()) {
+            binding.messagesContainer.addView(binding.welcomeMessage);
+            binding.messagesContainer.setGravity(Gravity.CENTER);
+            return;
+        }
+        binding.messagesContainer.setGravity(Gravity.BOTTOM);
+        for (ChatMessage message : messages) {
+            TextView bubble = new TextView(requireContext());
+            bubble.setText(message.getText());
+            bubble.setTextColor(Color.WHITE);
+            bubble.setTextSize(13);
+            bubble.setGravity(Gravity.START);
+            bubble.setPadding(16, 12, 16, 12);
+            bubble.setBackgroundResource(message.isFromUser()
+                    ? R.drawable.bg_message_user : R.drawable.bg_message_ai);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    message.isFromUser() ? ViewGroup.LayoutParams.WRAP_CONTENT : 270,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.gravity = message.isFromUser() ? Gravity.END : Gravity.START;
+            params.setMargins(0, 6, 0, 6);
+            binding.messagesContainer.addView(bubble, params);
+        }
+        binding.messagesScroll.post(() -> binding.messagesScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    @Override public void onDestroyView() { super.onDestroyView(); binding = null; }
+}

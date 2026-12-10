@@ -1,3 +1,32 @@
 <resources>
     <string name="app_name">AI Hub</string>
+    <string name="foundation_message">Application foundation is ready.</string>
+    <string name="authorization_title">Authorization</string>
+    <string name="registration_title">Registration</string>
+    <string name="username_or_email">Username or Email</string>
+    <string name="username_label">Username</string>
+    <string name="username_hint">Enter your username</string>
+    <string name="email_label">Email</string>
+    <string name="email_hint">Enter your email</string>
+    <string name="password_label">Password</string>
+    <string name="password_hint">Password</string>
+    <string name="repeat_password_label">Repeat Password</string>
+    <string name="repeat_password_hint">Repeat Password</string>
+    <string name="login_action">Login</string>
+    <string name="registration_action">Registration</string>
+    <string name="no_account_registration">No account?&#10;Registration</string>
+    <string name="has_account_authorization">Already have an account?&#10;Authorization</string>
+    <string name="terms_agreement">I agree with our terms</string>
+    <string name="login_demo_valid">Login form is valid for local demo.</string>
+    <string name="registration_demo_valid">Registration form is valid for local demo.</string>
+    <string name="home_welcome">How can I help you\ntoday, username?</string>
+    <string name="message_hint">Text field</string>
+    <string name="open_menu">Open menu</string>
+    <string name="open_profile">Open profile</string>
+    <string name="add_image">Add image (demo)</string>
+    <string name="send_message">Send message</string>
+    <string name="drawer_home">Home</string>
+    <string name="image_demo_message">Image attachment is available in a future version.</string>
+    <string name="profile_demo_message">Profile is available in a future version.</string>
+    <string-array name="ai_models"><item>OpenAI</item><item>Gemini</item><item>Claude</item><item>DeepSeek</item></string-array>
 </resources>

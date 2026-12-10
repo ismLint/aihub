@@ -1,5 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="aihub_primary">#4859A6</color>
+    <color name="aihub_on_primary">#FFFFFF</color>
+    <color name="aihub_primary_container">#DFE1FF</color>
+    <color name="aihub_on_primary_container">#111B4B</color>
+    <color name="aihub_secondary">#5B5D72</color>
+    <color name="aihub_on_secondary">#FFFFFF</color>
+    <color name="aihub_surface">#F9F8FF</color>
+    <color name="aihub_on_surface">#1A1B21</color>
+    <color name="aihub_outline">#777780</color>
+    <color name="aihub_primary_dark">#BAC3FF</color>
+    <color name="aihub_on_primary_dark">#252F73</color>
+    <color name="aihub_surface_dark">#121319</color>
+    <color name="aihub_on_surface_dark">#E3E1E9</color>
+    <color name="auth_background">#17151B</color>
+    <color name="auth_text">#F3F0F7</color>
+    <color name="auth_label">#777380</color>
+    <color name="auth_field_background">#F8F7FB</color>
+    <color name="auth_field_text">#302D37</color>
+    <color name="auth_field_hint">#9693A1</color>
+    <color name="auth_field_border">#DAD7E1</color>
+    <color name="auth_lavender">#BBA9D0</color>
+    <color name="auth_button_text">#514B5B</color>
+    <color name="auth_error">#F19AA8</color>
 </resources>

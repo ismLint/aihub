@@ -20,12 +20,15 @@
 | ADR-014 | Открыто | Размещение Android Gradle project: перенос текущей root-проектации в android/ или оставить в корне с backend/ рядом | В репозитории уже есть root Gradle/Android skeleton. Перенос структурно чище, но требует отдельно обновить Android Studio/CI пути |
 | ADR-015 | Открыто | Нужен ли displayName профиля и изменение email в MVP | Определить поля и подтверждение email до API implementation |
 | ADR-016 | Открыто | Политика удаления/экспорта, срок хранения и резервных копий переписки | Требует продуктового и юридического решения; влияет на DELETE /users/me и retention |
-| ADR-017 | Открыто | Допускается одно подключение на provider или несколько именованных credentials | API сейчас допускает labels, схема должна закрепить unique policy |
+| ADR-017 | Принято | У пользователя может быть несколько именованных подключений одного provider; label опционален. Повторное подключение допускается, а диалог навсегда закрепляется за выбранным credential ID | Поддерживает личные/рабочие ключи и явный выбор; credential ID, user и provider обеспечиваются составными FK; уникальности по активным credential на provider нет |
 | ADR-018 | Открыто | Production secret manager/KMS и deployment provider | Определить среду до настройки envelope encryption |
 | ADR-019 | Открыто | Нужны ли SSE streaming, отмена генерации и сохранение частичного ответа в MVP | Синхронный API проще; UX чата может требовать потоковую выдачу |
 | ADR-020 | Открыто | Лимиты тарифов/квот и ответственность за расход средств от личных ключей | Нужны значения max request/context, concurrency и abuse controls |
 | ADR-021 | Открыто | Условия назначения ADMIN и политика защиты последнего администратора | Админ роль только через bootstrap/операционный процесс; требуется согласовать аудит и break-glass |
-| ADR-022 | Открыто | Подтверждение email, восстановление пароля и требования к MFA | Влияет на auth endpoints и запуск продукта |
+| ADR-022 | Открыто | Требования к MFA | Email verification и password reset входят в MVP; MFA требует отдельного продуктового решения |
+| ADR-023 | Принято | Email verification и password reset доставляются через PostgreSQL transactional outbox: создание/ротация одноразового token и outbox event атомарны; worker повторяет временно неудачную отправку с backoff, не раскрывая token в логах | Не теряем письмо между фиксацией auth-состояния и вызовом SMTP; доставка at-least-once, сообщения имеют дедупликационный event ID; отдельная outbox таблица нужна |
+| ADR-024 | Принято | Chat idempotency state IN_PROGRESS завершается в COMPLETED при успешной генерации либо любом фиксируемом финальном результате, включая ошибку провайдера, отмену и истечение lease; повтор не запускает AI заново | Messages остаются историей результата: user COMPLETED, assistant COMPLETED или FAILED; зависшие PENDING операции reconcile-ятся в FAILED без повторного вызова provider |
+| ADR-025 | Принято | Удаление API credential очищает секретные поля из текущей PostgreSQL строки и делает credential недоступным; общий внешний master key не даёт обещать гарантированное уничтожение ciphertext в уже созданных backup | Backup ciphertext остаётся защищённым ключом и живёт по backup retention; немедленное криптографическое уничтожение backup потребовало бы отдельного DEK на credential и KMS lifecycle |
 
 ## Несогласованность/вопросы
 

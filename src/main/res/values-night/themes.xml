@@ -1,7 +1,17 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.AIHub" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your dark theme here. -->
-        <!-- <item name="colorPrimary">@color/my_dark_primary</item> -->
+<resources>
+    <style name="Theme.AIHub" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/auth_lavender</item>
+        <item name="colorOnPrimary">@color/auth_button_text</item>
+        <item name="colorSecondary">@color/auth_lavender</item>
+        <item name="colorSurface">@color/auth_background</item>
+        <item name="colorOnSurface">@color/auth_text</item>
+        <item name="colorError">@color/auth_error</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/auth_background</item>
+        <item name="android:navigationBarColor">@color/auth_background</item>
+        <item name="android:windowBackground">@color/auth_background</item>
+        <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>
