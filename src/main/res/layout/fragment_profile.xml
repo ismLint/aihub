@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/auth_background" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical">
+            <ImageButton android:id="@+id/back_button" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/back" android:rotation="90" android:src="@drawable/ic_chevron_down" app:tint="@color/auth_text" xmlns:app="http://schemas.android.com/apk/res-auto" />
+            <TextView style="@style/TextAppearance.AIHub.ScreenTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/profile_title" />
+        </LinearLayout>
+        <TextView android:layout_width="88dp" android:layout_height="88dp" android:layout_gravity="center_horizontal" android:layout_marginTop="32dp" android:background="@drawable/bg_avatar" android:gravity="center" android:text="U" android:textColor="@color/auth_button_text" android:textSize="34sp" android:fontFamily="monospace" />
+        <TextView android:id="@+id/username" style="@style/TextAppearance.AIHub.ProfileName" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:gravity="center" />
+        <TextView android:id="@+id/email" style="@style/TextAppearance.AIHub.ProfileSecondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" />
+        <TextView style="@style/TextAppearance.AIHub.SectionLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="36dp" android:text="@string/account_information" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:background="@drawable/bg_card" android:orientation="vertical" android:padding="18dp">
+            <TextView style="@style/TextAppearance.AIHub.ProfileSecondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/account_type_demo" />
+            <TextView style="@style/TextAppearance.AIHub.ProfileSecondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/account_status_demo" />
+        </LinearLayout>
+        <Button android:id="@+id/settings_button" style="@style/Widget.AIHub.SecondaryButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="24dp" android:text="@string/settings_title" />
+        <Button android:id="@+id/logout_button" style="@style/Widget.AIHub.DangerButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="12dp" android:text="@string/logout" />
+    </LinearLayout>
+</ScrollView>

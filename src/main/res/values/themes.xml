@@ -97,7 +97,7 @@
     </style>
 
     <style name="TextAppearance.AIHub.HomeBrand" parent="TextAppearance.Material3.TitleMedium">
-        <item name="android:fontFamily">monospace</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">@font/intel_one_mono_regular</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item>
     </style>
     <style name="TextAppearance.AIHub.HomeModel" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:fontFamily">sans</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item>
@@ -106,6 +106,15 @@
         <item name="android:fontFamily">monospace</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item><item name="android:lineSpacingExtra">4dp</item>
     </style>
     <style name="TextAppearance.AIHub.DrawerItem" parent="TextAppearance.Material3.BodyLarge">
-        <item name="android:fontFamily">monospace</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">@font/intel_one_mono_regular</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">16sp</item>
     </style>
+    <style name="TextAppearance.AIHub.ScreenTitle" parent="TextAppearance.Material3.TitleLarge"><item name="android:fontFamily">monospace</item><item name="android:textColor">@color/auth_text</item><item name="android:textSize">22sp</item></style>
+    <style name="TextAppearance.AIHub.ProfileName" parent="TextAppearance.Material3.TitleMedium"><item name="android:textColor">@color/auth_text</item><item name="android:textSize">20sp</item></style>
+    <style name="TextAppearance.AIHub.ProfileSecondary" parent="TextAppearance.Material3.BodyMedium"><item name="android:textColor">@color/auth_label</item><item name="android:textSize">14sp</item></style>
+    <style name="TextAppearance.AIHub.SectionLabel" parent="TextAppearance.Material3.LabelLarge"><item name="android:fontFamily">monospace</item><item name="android:textColor">@color/auth_lavender</item><item name="android:textSize">13sp</item><item name="android:textAllCaps">true</item></style>
+    <style name="TextAppearance.AIHub.SettingLabel" parent="TextAppearance.Material3.BodyMedium"><item name="android:textColor">@color/auth_text</item><item name="android:textSize">14sp</item><item name="android:layout_marginTop">16dp</item></style>
+    <style name="Widget.AIHub.SecondaryButton" parent="Widget.Material3.Button"><item name="backgroundTint">@color/auth_lavender</item><item name="android:textColor">@color/auth_button_text</item><item name="cornerRadius">26dp</item><item name="android:textAllCaps">false</item></style>
+    <style name="Widget.AIHub.DangerButton" parent="Widget.Material3.Button"><item name="backgroundTint">@color/auth_error</item><item name="android:textColor">@color/auth_button_text</item><item name="cornerRadius">26dp</item><item name="android:textAllCaps">false</item></style>
+    <style name="AIHubSettingsSpinner"><item name="android:textColor">@color/auth_text</item><item name="android:backgroundTint">@color/auth_lavender</item><item name="android:paddingStart">8dp</item><item name="android:paddingEnd">8dp</item></style>
+    <style name="Widget.AIHub.SettingsSwitch" parent="Widget.Material3.CompoundButton.Switch"><item name="android:textColor">@color/auth_text</item><item name="android:fontFamily">sans</item></style>
 </resources>

@@ -14,6 +14,7 @@ import androidx.navigation.Navigation;
 import com.google.android.material.snackbar.Snackbar;
 import com.ismlint.aihub.R;
 import com.ismlint.aihub.databinding.FragmentAuthorizationBinding;
+import com.ismlint.aihub.AIHubApplication;
 import com.ismlint.aihub.presentation.auth.validation.AuthFormValidator;
 
 public final class AuthorizationFragment extends Fragment {
@@ -30,7 +31,9 @@ public final class AuthorizationFragment extends Fragment {
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        viewModel = new ViewModelProvider(this).get(AuthorizationViewModel.class);
+        AIHubApplication app = (AIHubApplication) requireActivity().getApplication();
+        viewModel = new ViewModelProvider(this, new AuthorizationViewModelFactory(
+                app.getAppContainer().demoUserRepository)).get(AuthorizationViewModel.class);
         binding.loginButton.setOnClickListener(v -> submit());
         binding.registrationLink.setOnClickListener(v ->
                 Navigation.findNavController(v).navigate(R.id.action_authorization_to_registration));
@@ -42,6 +45,7 @@ public final class AuthorizationFragment extends Fragment {
         setError(binding.identityLayout, result.identityError);
         setError(binding.passwordLayout, result.passwordError);
         if (result.isValid()) {
+            ((AIHubApplication) requireActivity().getApplication()).getAppContainer().sessionRepository.markLoggedIn();
             Navigation.findNavController(binding.getRoot()).navigate(R.id.action_authorization_to_home);
         }
     }

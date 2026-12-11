@@ -74,6 +74,10 @@ public final class AuthFormValidator {
         public boolean isValid() {
             return identityError == null && passwordError == null;
         }
+
+        public static LoginResult invalidCredentials() {
+            return new LoginResult("Invalid demo username or password.", null);
+        }
     }
 
     public static final class RegistrationResult {

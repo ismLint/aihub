@@ -8,11 +8,15 @@ import org.junit.Rule;
 
 import static org.junit.Assert.assertEquals;
 
+import com.ismlint.aihub.data.chat.ChatMessage;
+import java.util.ArrayList;
+import java.util.List;
+
 public final class HomeViewModelTest {
     @Rule public final InstantTaskExecutorRule instantTaskExecutorRule = new InstantTaskExecutorRule();
     @Test
     public void sendMessageAddsUserAndMockAiMessages() {
-        HomeViewModel viewModel = new HomeViewModel((prompt, model) -> "mock for " + model);
+        HomeViewModel viewModel = new HomeViewModel(new FakeRepository());
 
         viewModel.sendMessage("Hello");
 
@@ -23,7 +27,9 @@ public final class HomeViewModelTest {
 
     @Test
     public void selectedModelIsUsedByMockRepository() {
-        ChatRepository repository = (prompt, model) -> model;
+        ChatRepository repository = new FakeRepository() {
+            @Override public String getMockReply(String prompt, String model) { return model; }
+        };
         HomeViewModel viewModel = new HomeViewModel(repository);
 
         viewModel.selectModel("Claude");
@@ -31,5 +37,12 @@ public final class HomeViewModelTest {
 
         assertEquals("Claude", viewModel.getSelectedModel().getValue());
         assertEquals("Claude", viewModel.getMessages().getValue().get(1).getText());
+    }
+
+    private static class FakeRepository implements ChatRepository {
+        private final List<ChatMessage> messages = new ArrayList<>();
+        @Override public String getMockReply(String prompt, String model) { return "mock for " + model; }
+        @Override public void addMessages(ChatMessage user, ChatMessage assistant) { messages.add(user); messages.add(assistant); }
+        @Override public List<ChatMessage> getMessages() { return new ArrayList<>(messages); }
     }
 }

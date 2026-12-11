@@ -14,11 +14,13 @@ import java.util.List;
 
 public final class HomeViewModel extends ViewModel {
     private final ChatRepository repository;
-    private final MutableLiveData<List<ChatMessage>> messages =
-            new MutableLiveData<>(new ArrayList<>());
+    private final MutableLiveData<List<ChatMessage>> messages = new MutableLiveData<>();
     private final MutableLiveData<String> selectedModel = new MutableLiveData<>("OpenAI");
 
-    public HomeViewModel(@NonNull ChatRepository repository) { this.repository = repository; }
+    public HomeViewModel(@NonNull ChatRepository repository) {
+        this.repository = repository;
+        messages.setValue(new ArrayList<>(repository.getMessages()));
+    }
 
     public LiveData<List<ChatMessage>> getMessages() { return messages; }
     public LiveData<String> getSelectedModel() { return selectedModel; }
@@ -28,11 +30,13 @@ public final class HomeViewModel extends ViewModel {
     public void sendMessage(@NonNull String text) {
         String cleanText = text.trim();
         if (cleanText.isEmpty()) return;
-        List<ChatMessage> updated = new ArrayList<>(currentMessages());
-        updated.add(new ChatMessage(cleanText, true));
-        updated.add(new ChatMessage(repository.getMockReply(cleanText, currentModel()), false));
-        messages.setValue(updated);
+        ChatMessage userMessage = new ChatMessage(cleanText, true);
+        ChatMessage assistantMessage = new ChatMessage(repository.getMockReply(cleanText, currentModel()), false);
+        repository.addMessages(userMessage, assistantMessage);
+        messages.setValue(new ArrayList<>(repository.getMessages()));
     }
+
+    public void startNewChat() { repository.clearMessages(); messages.setValue(new ArrayList<>()); }
 
     @NonNull private List<ChatMessage> currentMessages() {
         List<ChatMessage> value = messages.getValue();

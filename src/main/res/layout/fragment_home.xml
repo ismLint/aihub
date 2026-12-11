@@ -22,6 +22,11 @@
     </LinearLayout>
     <LinearLayout android:id="@+id/navigation_drawer" android:layout_width="280dp" android:layout_height="match_parent" android:layout_gravity="start" android:background="@color/auth_background" android:orientation="vertical" android:padding="24dp">
         <TextView style="@style/TextAppearance.AIHub.HomeBrand" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/app_name" />
-        <TextView android:id="@+id/drawer_home" style="@style/TextAppearance.AIHub.DrawerItem" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="32dp" android:gravity="center_vertical" android:text="@string/drawer_home" />
+        <TextView android:id="@+id/drawer_new_chat" style="@style/TextAppearance.AIHub.DrawerItem" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="24dp" android:gravity="center_vertical" android:text="@string/new_chat" />
+        <TextView android:id="@+id/drawer_history" style="@style/TextAppearance.AIHub.DrawerItem" android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical" android:text="@string/conversation_history" />
+        <TextView android:id="@+id/drawer_profile" style="@style/TextAppearance.AIHub.DrawerItem" android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical" android:text="@string/nav_profile" />
+        <TextView android:id="@+id/drawer_settings" style="@style/TextAppearance.AIHub.DrawerItem" android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical" android:text="@string/nav_settings" />
+        <TextView android:id="@+id/drawer_providers" style="@style/TextAppearance.AIHub.DrawerItem" android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical" android:text="@string/nav_providers" />
+        <TextView android:id="@+id/drawer_logout" style="@style/TextAppearance.AIHub.DrawerItem" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="16dp" android:gravity="center_vertical" android:text="@string/logout" />
     </LinearLayout>
 </androidx.drawerlayout.widget.DrawerLayout>

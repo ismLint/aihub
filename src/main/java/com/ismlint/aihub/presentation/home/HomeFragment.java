@@ -13,6 +13,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.Navigation;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.ismlint.aihub.AIHubApplication;
@@ -40,10 +41,14 @@ public final class HomeFragment extends Fragment {
         viewModel = new ViewModelProvider(this, factory).get(HomeViewModel.class);
 
         binding.menuButton.setOnClickListener(v -> binding.homeDrawer.openDrawer(Gravity.START));
-        binding.drawerHome.setOnClickListener(v -> binding.homeDrawer.closeDrawer(Gravity.START));
+        binding.drawerNewChat.setOnClickListener(v -> { viewModel.startNewChat(); binding.homeDrawer.closeDrawer(Gravity.START); });
+        binding.drawerHistory.setOnClickListener(v -> navigate(v, R.id.action_home_to_history));
+        binding.drawerProfile.setOnClickListener(v -> navigate(v, R.id.action_home_to_profile));
+        binding.drawerSettings.setOnClickListener(v -> navigate(v, R.id.action_home_to_settings));
+        binding.drawerProviders.setOnClickListener(v -> navigate(v, R.id.action_home_to_providers));
+        binding.drawerLogout.setOnClickListener(v -> logout());
         binding.modelSelector.setOnClickListener(v -> showModelPicker());
-        binding.profileButton.setOnClickListener(v -> Snackbar.make(binding.getRoot(),
-                R.string.profile_demo_message, Snackbar.LENGTH_SHORT).show());
+        binding.profileButton.setOnClickListener(v -> navigate(v, R.id.action_home_to_profile));
         binding.addImageButton.setOnClickListener(v -> Snackbar.make(binding.getRoot(),
                 R.string.image_demo_message, Snackbar.LENGTH_SHORT).show());
         binding.sendButton.setOnClickListener(v -> send());
@@ -54,6 +59,16 @@ public final class HomeFragment extends Fragment {
 
         viewModel.getSelectedModel().observe(getViewLifecycleOwner(), binding.modelName::setText);
         viewModel.getMessages().observe(getViewLifecycleOwner(), this::renderMessages);
+    }
+
+    private void navigate(@NonNull View view, int action) {
+        binding.homeDrawer.closeDrawer(Gravity.START);
+        Navigation.findNavController(view).navigate(action);
+    }
+
+    private void logout() {
+        ((AIHubApplication) requireActivity().getApplication()).getAppContainer().sessionRepository.clearSession();
+        Navigation.findNavController(binding.getRoot()).popBackStack(R.id.authorizationFragment, false);
     }
 
     private void showModelPicker() {

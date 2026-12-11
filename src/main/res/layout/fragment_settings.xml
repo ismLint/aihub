@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/auth_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical"><ImageButton android:id="@+id/back_button" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/back" android:rotation="90" android:src="@drawable/ic_chevron_down" app:tint="@color/auth_text" /><TextView style="@style/TextAppearance.AIHub.ScreenTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/settings_title" /></LinearLayout>
+        <TextView style="@style/TextAppearance.AIHub.SectionLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="@string/appearance" />
+        <TextView style="@style/TextAppearance.AIHub.SettingLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/theme" />
+        <Spinner android:id="@+id/theme_spinner" style="@style/AIHubSettingsSpinner" android:layout_width="match_parent" android:layout_height="52dp" android:entries="@array/theme_options" />
+        <TextView style="@style/TextAppearance.AIHub.SettingLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:text="@string/language" />
+        <Spinner android:id="@+id/language_spinner" style="@style/AIHubSettingsSpinner" android:layout_width="match_parent" android:layout_height="52dp" android:entries="@array/language_options" />
+        <TextView style="@style/TextAppearance.AIHub.SectionLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="@string/chat_settings" />
+        <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/send_on_enter" style="@style/Widget.AIHub.SettingsSwitch" android:layout_width="match_parent" android:layout_height="56dp" android:text="@string/send_on_enter" />
+        <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/show_history" style="@style/Widget.AIHub.SettingsSwitch" android:layout_width="match_parent" android:layout_height="56dp" android:text="@string/show_history" />
+        <TextView style="@style/TextAppearance.AIHub.SectionLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="@string/notifications" />
+        <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/notifications" style="@style/Widget.AIHub.SettingsSwitch" android:layout_width="match_parent" android:layout_height="56dp" android:text="@string/notifications_enabled" />
+        <TextView style="@style/TextAppearance.AIHub.SectionLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="@string/general" />
+        <TextView android:id="@+id/app_version" style="@style/TextAppearance.AIHub.ProfileSecondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
+        <TextView android:id="@+id/about_aihub" style="@style/TextAppearance.AIHub.ProfileSecondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/about_aihub" />
+        <Button android:id="@+id/providers_button" style="@style/Widget.AIHub.SecondaryButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="28dp" android:text="@string/ai_providers_title" />
+    </LinearLayout>
+</ScrollView>

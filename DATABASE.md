@@ -1,5 +1,34 @@
 # AI Hub Database
 
+## Phase 3.1 initial schema
+
+Migration `backend/migrations/00001_initial_schema.sql` is the first implemented database boundary. It creates only the four foundation tables needed by the current backend:
+
+```text
+users 1 ──── N provider_connections
+users 1 ──── N conversations 1 ──── N messages
+provider_connections 1 ──── N conversations (nullable during foundation phase)
+```
+
+### Implemented tables
+
+| Table | Columns and rules |
+|---|---|
+| `users` | `id UUID PK`, `username TEXT NOT NULL`, `email TEXT NOT NULL`, `password_hash TEXT NOT NULL`, `created_at/updated_at TIMESTAMPTZ NOT NULL`; case-insensitive unique indexes on username and email |
+| `provider_connections` | `id UUID PK`, `user_id UUID NOT NULL FK users`, `provider TEXT NOT NULL`, `name TEXT NOT NULL`, nullable `encrypted_api_key BYTEA`, `api_key_nonce BYTEA`, `key_version TEXT`, timestamps; unique `(user_id, provider, name)` allows multiple named connections for one provider |
+| `conversations` | `id UUID PK`, `user_id UUID NOT NULL FK users`, nullable `provider_connection_id UUID` with composite owner FK `(provider_connection_id,user_id)`, `title TEXT NOT NULL`, timestamps; title length <= 200; index `(user_id, updated_at DESC)` |
+| `messages` | `id UUID PK`, `conversation_id UUID NOT NULL FK conversations`, `role TEXT` restricted to `system/user/assistant`, non-empty `content TEXT`, `created_at TIMESTAMPTZ`; index `(conversation_id, created_at, id)` |
+
+All foreign keys use `ON DELETE CASCADE` for user-owned children and conversation messages. The composite owner FK prevents attaching another user's connection to a conversation; deleting a connection uses `ON DELETE SET NULL (provider_connection_id)` so chat history remains readable. Provider ciphertext metadata is either all absent or all present; a nonce, when present, must be 12 bytes. This migration does not encrypt anything and accepts no plaintext API key column.
+
+The provider connection link is nullable only because authentication, catalog and credential lifecycle are not implemented in Phase 3.1. Later conversation creation must require a valid owner-scoped connection, as specified by `ARCHITECTURE.md` and `SECURITY.md`.
+
+### Migration order
+
+Apply migrations in filename order with `go run ./cmd/migrate -direction up`. Roll back the latest migration with `go run ./cmd/migrate -direction down`. The initial migration creates users first and drops messages, conversations, provider connections, then users on rollback. No previously applied migration was changed.
+
+The remaining tables described below (`sessions`, roles, catalog, credentials lifecycle fields, idempotency, settings and audit/outbox tables) are target architecture and are intentionally deferred to later phases; they are not silently created by Phase 3.1.
+
 ## Общие правила
 
 PostgreSQL — источник истины для глобального каталога и пользовательских данных. Все даты — `timestamptz` UTC; PK — UUID; внешние ключи и индексы обязательны. Email хранится в нормализованном виде и уникален. Точные SQL-типы и ограничения будут закреплены миграциями на следующем этапе.
