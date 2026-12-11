@@ -1,6 +1,6 @@
 # AI Hub Backend
 
-Phase 3.0 provides the backend foundation only. It is a small Go modular monolith using `net/http`, `pgx/v5`, `log/slog` and Goose migration tooling. No users, auth, JWT, providers, credentials or chat business endpoints are implemented yet.
+Phase 3.1 contains the backend foundation plus the initial PostgreSQL schema and repository layer. It is a small Go modular monolith using `net/http`, `pgx/v5`, `log/slog` and Goose migration tooling. Authentication, JWT, provider API calls and chat HTTP endpoints are intentionally not implemented yet.
 
 ## Structure
 
@@ -13,7 +13,8 @@ backend/
 ├── internal/middleware/     # request ID, slog logging, panic recovery
 ├── internal/response/       # JSON success/error envelopes
 ├── internal/server/         # router and HTTP server construction
-├── migrations/              # Goose instructions; no business tables yet
+├── migrations/              # Goose SQL migrations for the initial domain schema
+├── tests/integration/        # PostgreSQL tests, built with the integration tag
 ├── Dockerfile
 ├── docker-compose.yml
 └── go.mod
@@ -70,7 +71,8 @@ PostgreSQL has a healthcheck; the API waits for that health state before startin
 
 ## Migrations
 
-No business migration is included in Phase 3.0. When a migration is introduced:
+The Phase 3.1 foundation migration creates `users`, `provider_connections`,
+`conversations` and `messages`. Apply it with:
 
 ```bash
 go install github.com/pressly/goose/v3/cmd/goose@v3.24.3
@@ -102,6 +104,13 @@ gofmt -w .
 go vet ./...
 go test ./...
 go build ./cmd/api
+go build ./cmd/migrate
 ```
 
-The ordinary test suite uses `testing` and `httptest` only. PostgreSQL integration tests are intentionally not present yet and must be separated when introduced.
+The ordinary test suite excludes PostgreSQL integration tests. Run those separately
+against a disposable database:
+
+```bash
+DATABASE_URL='postgres://aihub:<local-password>@localhost:5432/aihub?sslmode=disable' \
+go test -tags=integration ./tests/integration -v
+```

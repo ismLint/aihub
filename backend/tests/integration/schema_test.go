@@ -35,19 +35,26 @@ func TestSchemaAndRepositories(t *testing.T) {
 	if err := goose.Up(db, "../../migrations"); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
+	down := true
 	defer func() {
-		if err := goose.Down(db, "../../migrations"); err != nil {
-			t.Errorf("migrate down: %v", err)
+		if down {
+			if err := goose.Down(db, "../../migrations"); err != nil {
+				t.Errorf("migrate down: %v", err)
+			}
 		}
 	}()
 
-	var users int
-	if err := db.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('users', 'provider_connections', 'conversations', 'messages')").Scan(&users); err != nil {
-		t.Fatal(err)
+	assertTables := func(expected int) {
+		var count int
+		if err := db.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('users', 'provider_connections', 'conversations', 'messages')").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != expected {
+			t.Fatalf("expected %d Phase 3.1 tables, got %d", expected, count)
+		}
 	}
-	if users != 4 {
-		t.Fatalf("expected four Phase 3.1 tables, got %d", users)
-	}
+
+	assertTables(4)
 
 	ctx := context.Background()
 	pool, err := pgxPool(ctx, databaseURL)
@@ -60,6 +67,13 @@ func TestSchemaAndRepositories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := repositories.Users.Create(ctx, domain.User{Username: "SCHEMA-TEST", Email: "other@example.test", PasswordHash: "argon2id-placeholder"}); !errors.Is(err, repository.ErrConflict) {
+		t.Fatalf("duplicate username error = %v", err)
+	}
+	if _, err := repositories.Users.Create(ctx, domain.User{Username: "other", Email: "SCHEMA-TEST@EXAMPLE.TEST", PasswordHash: "argon2id-placeholder"}); !errors.Is(err, repository.ErrConflict) {
+		t.Fatalf("duplicate email error = %v", err)
+	}
+
 	connection, err := repositories.Connections.Create(ctx, domain.ProviderConnection{UserID: user.ID, Provider: "openai", Name: "work"})
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +84,14 @@ func TestSchemaAndRepositories(t *testing.T) {
 	if _, err := repositories.Connections.Create(ctx, domain.ProviderConnection{UserID: user.ID, Provider: "openai", Name: "personal"}); err != nil {
 		t.Fatal(err)
 	}
+	otherUser, err := repositories.Users.Create(ctx, domain.User{Username: "schema-other", Email: "schema-other@example.test", PasswordHash: "argon2id-placeholder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repositories.Conversations.Create(ctx, domain.Conversation{UserID: otherUser.ID, ProviderConnectionID: &connection.ID, Title: "wrong owner"}); err == nil {
+		t.Fatal("expected owner-scoped provider connection foreign key error")
+	}
+
 	conversation, err := repositories.Conversations.Create(ctx, domain.Conversation{UserID: user.ID, ProviderConnectionID: &connection.ID, Title: "Schema test"})
 	if err != nil {
 		t.Fatal(err)
@@ -80,14 +102,43 @@ func TestSchemaAndRepositories(t *testing.T) {
 	if _, err := repositories.Messages.Create(ctx, domain.Message{ConversationID: conversation.ID, Role: domain.MessageRole("invalid"), Content: "bad"}); err == nil {
 		t.Fatal("expected invalid role constraint error")
 	}
+	if _, err := repositories.Messages.Create(ctx, domain.Message{Role: domain.MessageRoleUser, Content: "orphan"}); err == nil {
+		t.Fatal("expected message foreign key error")
+	}
 
-	var count int
-	if err := db.QueryRow("SELECT count(*) FROM messages WHERE conversation_id = $1", conversation.ID).Scan(&count); err != nil {
+	if _, err := db.ExecContext(ctx, "DELETE FROM provider_connections WHERE id = $1", connection.ID); err != nil {
 		t.Fatal(err)
 	}
-	if count != 1 {
-		t.Fatalf("expected one valid message, got %d", count)
+	var providerConnectionID sql.NullString
+	if err := db.QueryRowContext(ctx, "SELECT provider_connection_id::text FROM conversations WHERE id = $1", conversation.ID).Scan(&providerConnectionID); err != nil {
+		t.Fatal(err)
 	}
+	if providerConnectionID.Valid {
+		t.Fatalf("expected provider connection to be nulled after delete, got %s", providerConnectionID.String)
+	}
+
+	var messageCount int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE conversation_id = $1", conversation.ID).Scan(&messageCount); err != nil {
+		t.Fatal(err)
+	}
+	if messageCount != 1 {
+		t.Fatalf("expected one valid message, got %d", messageCount)
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM users WHERE id = $1", user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM conversations WHERE id = $1", conversation.ID).Scan(&messageCount); err != nil {
+		t.Fatal(err)
+	}
+	if messageCount != 0 {
+		t.Fatal("expected user delete to cascade to conversation")
+	}
+
+	if err := goose.Down(db, "../../migrations"); err != nil {
+		t.Fatalf("migrate down: %v", err)
+	}
+	down = false
+	assertTables(0)
 }
 
 func pgxPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {

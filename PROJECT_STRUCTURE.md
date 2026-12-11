@@ -32,7 +32,8 @@ aihub/
 │   │   ├── admin/
 │   │   ├── audit/
 │   │   └── platform/                 # config, pgx, http, errors, logging
-│   ├── migrations/                   # future SQL migrations; not created in Phase 0.1
+│   ├── migrations/                   # Goose SQL migrations (Phase 3.1 initial schema)
+│   ├── tests/integration/            # PostgreSQL integration tests (integration tag)
 │   ├── go.mod
 │   └── README.md
 ├── docs/                             # optional future detailed design records
