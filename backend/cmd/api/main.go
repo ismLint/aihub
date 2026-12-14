@@ -14,8 +14,10 @@ import (
 	"github.com/ismlint/aihub/backend/internal/credentials"
 	providercrypto "github.com/ismlint/aihub/backend/internal/crypto"
 	"github.com/ismlint/aihub/backend/internal/database"
+	"github.com/ismlint/aihub/backend/internal/gateway"
 	"github.com/ismlint/aihub/backend/internal/handler"
 	"github.com/ismlint/aihub/backend/internal/middleware"
+	"github.com/ismlint/aihub/backend/internal/providers"
 	"github.com/ismlint/aihub/backend/internal/repository"
 	"github.com/ismlint/aihub/backend/internal/server"
 	"github.com/ismlint/aihub/backend/internal/users"
@@ -56,6 +58,11 @@ func run() error {
 		return err
 	}
 	providerHandler := handler.NewProviderConnectionHandler(credentials.NewService(repositories.Connections, secretBox))
+	providerClient := &http.Client{Timeout: cfg.ProviderHTTPTimeout}
+	gatewayService := gateway.NewService(repositories.Connections, secretBox,
+		providers.NewOpenAIAdapter(providerClient, ""), providers.NewGeminiAdapter(providerClient, ""),
+		providers.NewAnthropicAdapter(providerClient, ""), providers.NewDeepSeekAdapter(providerClient, ""))
+	chatHandler := handler.NewChatHandler(gatewayService)
 	authRoutes := http.NewServeMux()
 	authRoutes.HandleFunc("/register", handler.Register(authService))
 	authRoutes.HandleFunc("/login", authHandler.Login)
@@ -70,7 +77,9 @@ func run() error {
 	protectedProviderHandler := middleware.Authenticate(tokenManager)(http.HandlerFunc(providerHandler.Connections))
 	providerRoutes.Handle("/connections", protectedProviderHandler)
 	providerRoutes.Handle("/connections/", protectedProviderHandler)
-	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger, authRoutes, userRoutes, providerRoutes))
+	chatRoutes := http.NewServeMux()
+	chatRoutes.Handle("/completions", middleware.Authenticate(tokenManager)(http.HandlerFunc(chatHandler.Completions)))
+	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger, authRoutes, userRoutes, providerRoutes, chatRoutes))
 	serverErrors := make(chan error, 1)
 	go func() {
 		logger.Info("http server starting", "addr", cfg.HTTPAddr, "env", cfg.AppEnv)

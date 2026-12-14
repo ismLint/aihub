@@ -17,6 +17,7 @@ type Config struct {
 	JWTAudience           string
 	AccessTokenTTL        time.Duration
 	RefreshTokenTTL       time.Duration
+	ProviderHTTPTimeout   time.Duration
 	HTTPReadTimeout       time.Duration
 	HTTPReadHeaderTimeout time.Duration
 	HTTPWriteTimeout      time.Duration
@@ -71,6 +72,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if c.RefreshTokenTTL, err = duration("REFRESH_TOKEN_TTL", 30*24*time.Hour); err != nil {
+		return Config{}, err
+	}
+	if c.ProviderHTTPTimeout, err = duration("PROVIDER_HTTP_TIMEOUT", 30*time.Second); err != nil {
 		return Config{}, err
 	}
 	return c, nil

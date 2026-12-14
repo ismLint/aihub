@@ -15,6 +15,7 @@ import (
 	"github.com/ismlint/aihub/backend/internal/credentials"
 	providercrypto "github.com/ismlint/aihub/backend/internal/crypto"
 	"github.com/ismlint/aihub/backend/internal/domain"
+	"github.com/ismlint/aihub/backend/internal/gateway"
 	"github.com/ismlint/aihub/backend/internal/repository"
 	"github.com/ismlint/aihub/backend/internal/users"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -233,6 +234,12 @@ func TestSchemaAndRepositories(t *testing.T) {
 	if _, err := credentialService.Get(ctx, otherUser.ID, secureConnection.ID); !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("cross-user provider connection error = %v", err)
 	}
+	integrationAdapter := &fakeGatewayAdapter{}
+	gatewayService := gateway.NewService(repositories.Connections, secretBox, integrationAdapter)
+	completion, err := gatewayService.Complete(ctx, user.ID, "integration-request", gateway.CompletionRequest{ProviderConnectionID: secureConnection.ID, Model: "test-model", Messages: []gateway.Message{{Role: "user", Content: "hello"}}})
+	if err != nil || integrationAdapter.apiKey != "sk-integration-placeholder" || completion.AssistantMessage.Content != "integration response" {
+		t.Fatalf("gateway completion = %+v, adapter key=%q, error=%v", completion, integrationAdapter.apiKey, err)
+	}
 	replacementKey := "sk-replaced-placeholder"
 	if _, err := credentialService.Update(ctx, user.ID, secureConnection.ID, nil, &replacementKey); err != nil {
 		t.Fatal(err)
@@ -297,6 +304,14 @@ func TestSchemaAndRepositories(t *testing.T) {
 	}
 	down = false
 	assertTables(0)
+}
+
+type fakeGatewayAdapter struct{ apiKey string }
+
+func (a *fakeGatewayAdapter) ID() string { return "openai" }
+func (a *fakeGatewayAdapter) Complete(_ context.Context, apiKey string, request gateway.CompletionRequest) (gateway.CompletionResponse, error) {
+	a.apiKey = apiKey
+	return gateway.CompletionResponse{Model: request.Model, AssistantMessage: gateway.Message{Role: "assistant", Content: "integration response"}}, nil
 }
 
 func pgxPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {

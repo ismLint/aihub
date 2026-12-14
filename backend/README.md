@@ -1,6 +1,6 @@
 # AI Hub Backend
 
-Phase 3.1 contains the backend foundation plus the initial PostgreSQL schema and repository layer. It is a small Go modular monolith using `net/http`, `pgx/v5`, `log/slog` and Goose migration tooling. Authentication, JWT, provider API calls and chat HTTP endpoints are intentionally not implemented yet.
+The backend is a Go modular monolith using `net/http`, `pgx/v5`, `log/slog` and Goose migration tooling. It now includes registration/authentication, encrypted provider connections, and the Phase 3.6 non-streaming AI Gateway.
 
 ## Structure
 
@@ -44,6 +44,8 @@ Optional variables and defaults are documented in `.env.example`:
 - `HTTP_WRITE_TIMEOUT=10s`
 - `HTTP_IDLE_TIMEOUT=60s`
 - `HTTP_SHUTDOWN_TIMEOUT=10s`
+- `PROVIDER_HTTP_TIMEOUT=30s`
+- `JWT_SECRET`, `PROVIDER_ENCRYPTION_KEY` and the JWT issuer/audience are required for the API.
 
 ## Run locally
 
@@ -94,6 +96,7 @@ Do not put passwords, API keys or other secrets in migration files.
 - `GET /health` — HTTP process health; returns `200`.
 - `GET /ready` — pings PostgreSQL; returns `200` when ready and `503` otherwise.
 - `GET /api/v1` or `GET /api/v1/` — versioned API foundation response.
+- `POST /api/v1/chat/completions` — authenticated, non-streaming completion through an owned OpenAI, Gemini, Anthropic, or DeepSeek connection.
 
 Errors use `{"error":{"code":"...","message":"...","requestId":"..."}}`. Every request receives an `X-Request-ID` response header. Structured logs contain request ID, method, path, status and duration; request bodies and secrets are not logged.
 
