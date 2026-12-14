@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/ismlint/aihub/backend/internal/auth"
+	chatservice "github.com/ismlint/aihub/backend/internal/chat"
+	"github.com/ismlint/aihub/backend/internal/conversations"
 	"github.com/ismlint/aihub/backend/internal/credentials"
 	providercrypto "github.com/ismlint/aihub/backend/internal/crypto"
 	"github.com/ismlint/aihub/backend/internal/domain"
@@ -247,6 +249,46 @@ func TestSchemaAndRepositories(t *testing.T) {
 	}); err != nil || len(streamEvents) != 3 || streamEvents[1].Text != "integration stream" {
 		t.Fatalf("gateway stream events = %+v, error=%v", streamEvents, err)
 	}
+	historyConversation, err := repositories.Conversations.Create(ctx, domain.Conversation{UserID: user.ID, ProviderConnectionID: &secureConnection.ID, Title: "History test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	historyService := chatservice.NewService(gatewayService, conversations.NewService(repositories.Conversations, repositories.Messages, repositories.Connections))
+	if _, err := historyService.Complete(ctx, user.ID, "history-complete", &historyConversation.ID, gateway.CompletionRequest{ProviderConnectionID: secureConnection.ID, Model: "test-model", Messages: []gateway.Message{{Role: "user", Content: "persist me"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var historyMessageCount int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE conversation_id = $1", historyConversation.ID).Scan(&historyMessageCount); err != nil {
+		t.Fatal(err)
+	}
+	if historyMessageCount != 2 {
+		t.Fatalf("expected persisted user and assistant messages, got %d", historyMessageCount)
+	}
+	if err := historyService.Stream(ctx, user.ID, "history-stream", &historyConversation.ID, gateway.CompletionRequest{ProviderConnectionID: secureConnection.ID, Model: "test-model", Messages: []gateway.Message{{Role: "user", Content: "stream me"}}}, func(gateway.StreamEvent) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE conversation_id = $1", historyConversation.ID).Scan(&historyMessageCount); err != nil {
+		t.Fatal(err)
+	}
+	if historyMessageCount != 4 {
+		t.Fatalf("expected one user and one assistant message for stream, got %d", historyMessageCount)
+	}
+	errorConversation, err := repositories.Conversations.Create(ctx, domain.Conversation{UserID: user.ID, ProviderConnectionID: &secureConnection.ID, Title: "Provider error"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	integrationAdapter.completeErr = errors.New("provider test failure")
+	if _, err := historyService.Complete(ctx, user.ID, "history-error", &errorConversation.ID, gateway.CompletionRequest{ProviderConnectionID: secureConnection.ID, Model: "test-model", Messages: []gateway.Message{{Role: "user", Content: "keep user"}}}); err == nil {
+		t.Fatal("expected provider error")
+	}
+	integrationAdapter.completeErr = nil
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE conversation_id = $1", errorConversation.ID).Scan(&historyMessageCount); err != nil {
+		t.Fatal(err)
+	}
+	if historyMessageCount != 1 {
+		t.Fatalf("expected only user message after provider error, got %d", historyMessageCount)
+	}
+
 	replacementKey := "sk-replaced-placeholder"
 	if _, err := credentialService.Update(ctx, user.ID, secureConnection.ID, nil, &replacementKey); err != nil {
 		t.Fatal(err)
@@ -270,6 +312,36 @@ func TestSchemaAndRepositories(t *testing.T) {
 	}
 	if _, err := repositories.Messages.Create(ctx, domain.Message{Role: domain.MessageRoleUser, Content: "orphan"}); err == nil {
 		t.Fatal("expected message foreign key error")
+	}
+	pagedConversations, ok := repositories.Conversations.(repository.PagedConversationRepository)
+	if !ok {
+		t.Fatal("conversation repository does not support pagination")
+	}
+	conversationPage, err := pagedConversations.ListByUserPage(ctx, user.ID, 1, 0)
+	if err != nil || len(conversationPage.Items) != 1 || !conversationPage.HasMore {
+		t.Fatalf("conversation page = %+v, error=%v", conversationPage, err)
+	}
+	pagedMessages, ok := repositories.Messages.(repository.PagedMessageRepository)
+	if !ok {
+		t.Fatal("message repository does not support pagination")
+	}
+	messagePage, err := pagedMessages.ListByConversationPage(ctx, conversation.ID, 1, 0)
+	if err != nil || len(messagePage.Items) != 1 || messagePage.HasMore {
+		t.Fatalf("message page = %+v, error=%v", messagePage, err)
+	}
+	deletable, ok := repositories.Conversations.(repository.ConversationDeleter)
+	if !ok {
+		t.Fatal("conversation repository does not support deletion")
+	}
+	if err := deletable.Delete(ctx, user.ID, historyConversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	var deletedMessageCount int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE conversation_id = $1", historyConversation.ID).Scan(&deletedMessageCount); err != nil {
+		t.Fatal(err)
+	}
+	if deletedMessageCount != 0 {
+		t.Fatal("expected conversation deletion to cascade to messages")
 	}
 
 	if _, err := db.ExecContext(ctx, "DELETE FROM provider_connections WHERE id = $1", connection.ID); err != nil {
@@ -313,11 +385,17 @@ func TestSchemaAndRepositories(t *testing.T) {
 	assertTables(0)
 }
 
-type fakeGatewayAdapter struct{ apiKey string }
+type fakeGatewayAdapter struct {
+	apiKey      string
+	completeErr error
+}
 
 func (a *fakeGatewayAdapter) ID() string { return "openai" }
 func (a *fakeGatewayAdapter) Complete(_ context.Context, apiKey string, request gateway.CompletionRequest) (gateway.CompletionResponse, error) {
 	a.apiKey = apiKey
+	if a.completeErr != nil {
+		return gateway.CompletionResponse{}, a.completeErr
+	}
 	return gateway.CompletionResponse{Model: request.Model, AssistantMessage: gateway.Message{Role: "assistant", Content: "integration response"}}, nil
 }
 

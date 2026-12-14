@@ -1,6 +1,6 @@
 # AI Hub Backend
 
-The backend is a Go modular monolith using `net/http`, `pgx/v5`, `log/slog` and Goose migration tooling. It now includes registration/authentication, encrypted provider connections, and the Phase 3.6 non-streaming AI Gateway.
+The backend is a Go modular monolith using `net/http`, `pgx/v5`, `log/slog` and Goose migration tooling. It includes registration/authentication, encrypted provider connections, the AI Gateway/SSE stream, and Phase 3.8 owner-scoped conversation history persistence.
 
 ## Structure
 
@@ -98,6 +98,9 @@ Do not put passwords, API keys or other secrets in migration files.
 - `GET /ready` — pings PostgreSQL; returns `200` when ready and `503` otherwise.
 - `GET /api/v1` or `GET /api/v1/` — versioned API foundation response.
 - `POST /api/v1/chat/completions` — authenticated, non-streaming completion through an owned OpenAI, Gemini, Anthropic, or DeepSeek connection.
+- `POST /api/v1/conversations`, `GET /api/v1/conversations`, `GET /api/v1/conversations/{id}`, `GET /api/v1/conversations/{id}/messages`, `DELETE /api/v1/conversations/{id}` — authenticated conversation and message history API.
+
+Pass `conversation_id` to either completion endpoint to persist the latest user message and the successful assistant response. Streaming failures and cancellations do not persist a partial assistant message. No database migration was needed for Phase 3.8.
 
 Errors use `{"error":{"code":"...","message":"...","requestId":"..."}}`. Every request receives an `X-Request-ID` response header. Structured logs contain request ID, method, path, status and duration; request bodies and secrets are not logged.
 

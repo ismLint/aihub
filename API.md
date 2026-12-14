@@ -126,11 +126,13 @@ The legacy `/credentials` examples below describe the future provider catalog/cr
 
 | Method / URL | Назначение, авторизация | Пример запроса → ответа | Возможные ошибки |
 |---|---|---|---|
-| GET /conversations | Список только своих диалогов; USER/ADMIN | query `?cursor=…&limit=30` → `{"data":{"items":[{"id":"uuid","title":"…","updatedAt":"…"}],"nextCursor":null},"meta":{}}` | 400, 401 |
-| POST /conversations | Создать пустой диалог; USER/ADMIN | `{"providerId":"uuid","modelId":"uuid","credentialId":"uuid","title":"Draft"}` → `{"data":{"id":"uuid","title":"Draft","createdAt":"…"},"meta":{}}` | 400, 401, 404, 422 provider_model_credential_mismatch |
-| GET /conversations/{conversationId} | Детали своего диалога и пагинация сообщений; USER/ADMIN | query `?messagesCursor=…&limit=50` → `{"data":{"id":"uuid","messages":[{"id":"uuid","role":"USER","text":"Hello"}],"nextCursor":null},"meta":{}}` | 401, 404 |
-| PATCH /conversations/{conversationId} | Переименовать/архивировать свой диалог; USER/ADMIN | `{"title":"Project"}` → `{"data":{"id":"uuid","title":"Project"},"meta":{}}` | 400, 401, 404 |
-| DELETE /conversations/{conversationId} | Удалить свой диалог и сообщения; USER/ADMIN | — → `{"data":{"ok":true},"meta":{}}` | 401, 404 |
+| POST /conversations | Создать собственный диалог; Bearer JWT | `{"title":"Draft","provider_connection_id":"uuid"}` → `{"data":{"id":"uuid","title":"Draft","createdAt":"…"},"meta":{}}` | 400, 401, 404 |
+| GET /conversations?limit=20&offset=0 | Список собственных диалогов по `updatedAt DESC`; Bearer JWT | `{"data":{"items":[…],"nextOffset":20},"meta":{}}` | 400, 401 |
+| GET /conversations/{id} | Детали собственного диалога; Bearer JWT | `{"data":{"id":"uuid","title":"Draft"},"meta":{}}` | 401, 404 |
+| GET /conversations/{id}/messages?limit=50&offset=0 | История сообщений по `createdAt ASC`; Bearer JWT | `{"data":{"items":[{"role":"user","content":"Hello"}],"nextOffset":null},"meta":{}}` | 400, 401, 404 |
+| DELETE /conversations/{id} | Удалить собственный диалог и сообщения; Bearer JWT | — → `{"data":{"ok":true},"meta":{}}` | 401, 404 |
+
+Для сохранения истории передайте `conversation_id` в запросах completion; он должен принадлежать текущему пользователю и быть связан с тем же `provider_connection_id`. Пользовательское сообщение сохраняется до вызова provider, а ответ assistant — только после успешного обычного ответа или события `message_end` в SSE. При ошибке/отмене provider незавершённый assistant не сохраняется; уже сохранённое пользовательское сообщение остаётся в истории. Запросы без `conversation_id` сохраняют обратную совместимость и историю не изменяют.
 
 ## AI Gateway: chat completions
 

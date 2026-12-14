@@ -13,6 +13,7 @@
 | 3.5. AI provider management | Encrypted user-owned provider connections for OpenAI, Gemini, Anthropic, and DeepSeek | AES-256-GCM credentials are persisted safely; no provider API calls are made |
 | 3.6. AI Gateway initial implementation | Authenticated non-streaming unified completions through owned provider connections and four adapters | Provider-specific requests are normalized, bounded, context-aware, and credential-safe; no retries |
 | 3.7. Streaming responses | Authenticated SSE completions with typed normalized events through all four provider adapters | Events are incremental and ordered; cancellation, provider errors, and credentials are handled safely |
+| 3.8. Conversation history and persistence | Owner-scoped conversation/message APIs and persistence for synchronous and SSE completions | Existing schema is reused; successful assistant responses are persisted without partial-message duplication |
 | 3. Global catalog | Четыре provider adapters и каталог моделей | Каталог фильтрует недоступные модели; адаптеры переводят ошибки в общие категории |
 | 4. Credentials | AES-256-GCM через внешний key manager, add/replace/delete/validate | Ключ не возвращается и не попадает в логи; проверка безопасно сообщает статус |
 | 5. Text chat and history | Диалоги, текстовые сообщения, идемпотентность, пагинация | Вызов провайдера, обработка ошибок и сохранение истории согласованы |

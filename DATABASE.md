@@ -35,6 +35,8 @@ Phase 3.4 requires no schema migration. Existing `users.updated_at` is updated b
 
 Migration `backend/migrations/00003_provider_connection_hints.sql` adds `api_key_hint`, a non-secret display hint stored alongside encrypted credentials. It avoids decrypting API keys during list/detail operations. No default-connection column is introduced; default selection remains deferred.
 
+Phase 3.8 не требует новой миграции: существующие `conversations` и `messages` уже содержат owner FK, каскадное удаление и индексы для пагинации. Репозиторий использует owner-scoped запросы, сортировку `(updated_at, id)` для диалогов и `(created_at, id)` для сообщений, а `ON DELETE CASCADE` удаляет сообщения вместе с диалогом.
+
 `sessions` columns are `id`, `user_id`, `family_id`, `refresh_token_hash` (unique 32-byte digest), `expires_at`, `created_at`, nullable `last_used_at`, and nullable `revoked_at`. Indexes cover user lookup, family replay revocation, and active expiry cleanup.
 
 ## Общие правила

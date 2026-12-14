@@ -11,7 +11,7 @@
         </androidx.constraintlayout.widget.ConstraintLayout>
         <ScrollView android:id="@+id/messages_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true" android:clipToPadding="false" android:paddingBottom="16dp">
             <LinearLayout android:id="@+id/messages_container" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:padding="8dp">
-                <FrameLayout android:id="@+id/welcome_container" android:layout_width="250dp" android:layout_height="88dp" android:gravity="center">
+                <FrameLayout android:id="@+id/welcome_container" android:layout_width="@dimen/welcome_glow_width" android:layout_height="@dimen/welcome_glow_height" android:clipChildren="false" android:clipToPadding="false" android:gravity="center">
                     <com.ismlint.aihub.presentation.home.WelcomeGlowView android:id="@+id/welcome_glow" android:layout_width="match_parent" android:layout_height="match_parent" android:alpha="0.42" android:importantForAccessibility="no" />
                     <TextView android:id="@+id/welcome_message" style="@style/TextAppearance.AIHub.HomeWelcome" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:gravity="center" android:text="@string/home_welcome" />
                 </FrameLayout>

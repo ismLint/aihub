@@ -326,6 +326,52 @@ func (r postgresConversations) ListByUser(ctx context.Context, userID uuid.UUID)
 	return conversations, nil
 }
 
+func (r postgresConversations) ListByUserPage(ctx context.Context, userID uuid.UUID, limit, offset int) (ConversationPage, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, user_id, provider_connection_id, title, created_at, updated_at FROM conversations WHERE user_id = $1 ORDER BY updated_at DESC, id LIMIT $2 OFFSET $3`, userID, limit+1, offset)
+	if err != nil {
+		return ConversationPage{}, fmt.Errorf("list conversation page: %w", err)
+	}
+	defer rows.Close()
+	items := make([]domain.Conversation, 0, limit)
+	for rows.Next() {
+		var conversation domain.Conversation
+		if err := rows.Scan(&conversation.ID, &conversation.UserID, &conversation.ProviderConnectionID, &conversation.Title, &conversation.CreatedAt, &conversation.UpdatedAt); err != nil {
+			return ConversationPage{}, fmt.Errorf("scan conversation page: %w", err)
+		}
+		items = append(items, conversation)
+	}
+	if err := rows.Err(); err != nil {
+		return ConversationPage{}, fmt.Errorf("iterate conversation page: %w", err)
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	return ConversationPage{Items: items, HasMore: hasMore}, nil
+}
+
+func (r postgresConversations) Delete(ctx context.Context, userID, id uuid.UUID) error {
+	result, err := r.pool.Exec(ctx, `DELETE FROM conversations WHERE user_id = $1 AND id = $2`, userID, id)
+	if err != nil {
+		return fmt.Errorf("delete conversation: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r postgresConversations) Touch(ctx context.Context, userID, id uuid.UUID) error {
+	result, err := r.pool.Exec(ctx, `UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND id = $2`, userID, id)
+	if err != nil {
+		return fmt.Errorf("touch conversation: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 type postgresMessages struct{ pool *pgxpool.Pool }
 
 func (r postgresMessages) Create(ctx context.Context, message domain.Message) (domain.Message, error) {
@@ -357,6 +403,30 @@ func (r postgresMessages) ListByConversation(ctx context.Context, conversationID
 		return nil, fmt.Errorf("iterate messages: %w", err)
 	}
 	return messages, nil
+}
+
+func (r postgresMessages) ListByConversationPage(ctx context.Context, conversationID uuid.UUID, limit, offset int) (MessagePage, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, conversation_id, role, content, created_at FROM messages WHERE conversation_id = $1 ORDER BY created_at, id LIMIT $2 OFFSET $3`, conversationID, limit+1, offset)
+	if err != nil {
+		return MessagePage{}, fmt.Errorf("list message page: %w", err)
+	}
+	defer rows.Close()
+	items := make([]domain.Message, 0, limit)
+	for rows.Next() {
+		var message domain.Message
+		if err := rows.Scan(&message.ID, &message.ConversationID, &message.Role, &message.Content, &message.CreatedAt); err != nil {
+			return MessagePage{}, fmt.Errorf("scan message page: %w", err)
+		}
+		items = append(items, message)
+	}
+	if err := rows.Err(); err != nil {
+		return MessagePage{}, fmt.Errorf("iterate message page: %w", err)
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	return MessagePage{Items: items, HasMore: hasMore}, nil
 }
 
 func nullableString(value string) *string {

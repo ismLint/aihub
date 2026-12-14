@@ -10,7 +10,9 @@ import (
 	"syscall"
 
 	"github.com/ismlint/aihub/backend/internal/auth"
+	chatservice "github.com/ismlint/aihub/backend/internal/chat"
 	"github.com/ismlint/aihub/backend/internal/config"
+	"github.com/ismlint/aihub/backend/internal/conversations"
 	"github.com/ismlint/aihub/backend/internal/credentials"
 	providercrypto "github.com/ismlint/aihub/backend/internal/crypto"
 	"github.com/ismlint/aihub/backend/internal/database"
@@ -62,7 +64,10 @@ func run() error {
 	gatewayService := gateway.NewService(repositories.Connections, secretBox,
 		providers.NewOpenAIAdapter(providerClient, ""), providers.NewGeminiAdapter(providerClient, ""),
 		providers.NewAnthropicAdapter(providerClient, ""), providers.NewDeepSeekAdapter(providerClient, ""))
-	chatHandler := handler.NewChatHandler(gatewayService)
+	conversationService := conversations.NewService(repositories.Conversations, repositories.Messages, repositories.Connections)
+	historyChatService := chatservice.NewService(gatewayService, conversationService)
+	chatHandler := handler.NewChatHandler(gatewayService, historyChatService)
+	conversationHandler := handler.NewConversationHandler(conversationService)
 	gatewayService.SetStreamTimeout(cfg.ProviderStreamTimeout)
 	authRoutes := http.NewServeMux()
 	authRoutes.HandleFunc("/register", handler.Register(authService))
@@ -81,7 +86,9 @@ func run() error {
 	chatRoutes := http.NewServeMux()
 	chatRoutes.Handle("/completions", middleware.Authenticate(tokenManager)(http.HandlerFunc(chatHandler.Completions)))
 	chatRoutes.Handle("/completions/stream", middleware.Authenticate(tokenManager)(http.HandlerFunc(chatHandler.Stream)))
-	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger, authRoutes, userRoutes, providerRoutes, chatRoutes))
+	conversationRoutes := http.NewServeMux()
+	conversationRoutes.Handle("/", middleware.Authenticate(tokenManager)(http.HandlerFunc(conversationHandler.Conversations)))
+	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger, authRoutes, userRoutes, providerRoutes, chatRoutes, conversationRoutes))
 	serverErrors := make(chan error, 1)
 	go func() {
 		logger.Info("http server starting", "addr", cfg.HTTPAddr, "env", cfg.AppEnv)

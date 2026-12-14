@@ -9,17 +9,28 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	chatservice "github.com/ismlint/aihub/backend/internal/chat"
 	"github.com/ismlint/aihub/backend/internal/gateway"
 	"github.com/ismlint/aihub/backend/internal/middleware"
 	"github.com/ismlint/aihub/backend/internal/repository"
 	"github.com/ismlint/aihub/backend/internal/response"
 )
 
-type ChatHandler struct{ service *gateway.Service }
+type ChatHandler struct {
+	service *gateway.Service
+	history *chatservice.Service
+}
 
-func NewChatHandler(service *gateway.Service) *ChatHandler { return &ChatHandler{service: service} }
+func NewChatHandler(service *gateway.Service, history ...*chatservice.Service) *ChatHandler {
+	var historyService *chatservice.Service
+	if len(history) > 0 {
+		historyService = history[0]
+	}
+	return &ChatHandler{service: service, history: historyService}
+}
 
 type completionRequest struct {
+	ConversationID       string            `json:"conversation_id"`
 	ProviderConnectionID string            `json:"provider_connection_id"`
 	Model                string            `json:"model"`
 	Messages             []gateway.Message `json:"messages"`
@@ -47,7 +58,18 @@ func (h *ChatHandler) Completions(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, gateway.ErrInvalidRequest)
 		return
 	}
-	result, err := h.service.Complete(r.Context(), identity.UserID, middleware.ID(r.Context()), gateway.CompletionRequest{ProviderConnectionID: connectionID, Model: input.Model, Messages: input.Messages, Temperature: input.Temperature, MaxTokens: input.MaxTokens})
+	conversationID, err := optionalUUID(input.ConversationID)
+	if err != nil {
+		h.writeError(w, r, gateway.ErrInvalidRequest)
+		return
+	}
+	request := gateway.CompletionRequest{ProviderConnectionID: connectionID, Model: input.Model, Messages: input.Messages, Temperature: input.Temperature, MaxTokens: input.MaxTokens}
+	var result gateway.CompletionResponse
+	if h.history != nil && conversationID != nil {
+		result, err = h.history.Complete(r.Context(), identity.UserID, middleware.ID(r.Context()), conversationID, request)
+	} else {
+		result, err = h.service.Complete(r.Context(), identity.UserID, middleware.ID(r.Context()), request)
+	}
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -75,9 +97,14 @@ func (h *ChatHandler) Stream(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, gateway.ErrInvalidRequest)
 		return
 	}
+	conversationID, err := optionalUUID(input.ConversationID)
+	if err != nil {
+		h.writeError(w, r, gateway.ErrInvalidRequest)
+		return
+	}
 	request := gateway.CompletionRequest{ProviderConnectionID: connectionID, Model: input.Model, Messages: input.Messages, Temperature: input.Temperature, MaxTokens: input.MaxTokens}
 	started := false
-	err = h.service.Stream(r.Context(), identity.UserID, middleware.ID(r.Context()), request, func(event gateway.StreamEvent) error {
+	stream := func(event gateway.StreamEvent) error {
 		if !started {
 			if _, ok := w.(http.Flusher); !ok {
 				return errors.New("streaming is not supported by response writer")
@@ -93,7 +120,12 @@ func (h *ChatHandler) Stream(w http.ResponseWriter, r *http.Request) {
 			started = true
 		}
 		return writeSSE(w, event)
-	})
+	}
+	if h.history != nil && conversationID != nil {
+		err = h.history.Stream(r.Context(), identity.UserID, middleware.ID(r.Context()), conversationID, request, stream)
+	} else {
+		err = h.service.Stream(r.Context(), identity.UserID, middleware.ID(r.Context()), request, stream)
+	}
 	if err == nil {
 		return
 	}
@@ -105,6 +137,17 @@ func (h *ChatHandler) Stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = writeSSE(w, gateway.StreamEvent{Type: gateway.StreamError, ErrorCode: streamErrorCode(err), ErrorMessage: streamErrorMessage(err)})
+}
+
+func optionalUUID(value string) (*uuid.UUID, error) {
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := uuid.Parse(value)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
 }
 
 func writeSSE(w http.ResponseWriter, event gateway.StreamEvent) error {
@@ -212,6 +255,8 @@ func (h *ChatHandler) writeError(w http.ResponseWriter, r *http.Request, err err
 		status, code, message = http.StatusBadGateway, "provider_error", "Provider request failed"
 	case errors.Is(err, repository.ErrConflict):
 		status, code, message = http.StatusConflict, "conflict", "Request conflict"
+	case errors.Is(err, repository.ErrNotFound):
+		status, code, message = http.StatusNotFound, "not_found", "Conversation not found"
 	}
 	var providerErr *gateway.ProviderError
 	if errors.As(err, &providerErr) {

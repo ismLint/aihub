@@ -66,3 +66,5 @@ Phase 3.2–3.5 implements `internal/auth` (registration, credential verificatio
 - DECISIONS.md — принятые решения и открытые вопросы.
 
 Phase 3.6 adds `internal/gateway/` for unified completion validation, credential lookup, provider selection and normalized responses, and `internal/providers/` for independently testable OpenAI, Gemini, Anthropic and DeepSeek HTTP adapters. Phase 3.7 extends the same modules with typed streaming events, provider-specific stream parsers, and the SSE handler in `internal/handler/`.
+
+Phase 3.8 adds `internal/conversations/` for owner-scoped conversation/message business rules and public models, and `internal/chat/` for the shared persistence orchestration around synchronous and streaming gateway calls. SQL remains in `internal/repository/`; HTTP routing remains in `internal/handler/`.

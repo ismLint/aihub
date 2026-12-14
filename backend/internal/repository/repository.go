@@ -72,7 +72,33 @@ type ConversationRepository interface {
 	ListByUser(context.Context, uuid.UUID) ([]domain.Conversation, error)
 }
 
+type ConversationPage struct {
+	Items   []domain.Conversation
+	HasMore bool
+}
+
+type PagedConversationRepository interface {
+	ListByUserPage(context.Context, uuid.UUID, int, int) (ConversationPage, error)
+}
+
+type ConversationDeleter interface {
+	Delete(context.Context, uuid.UUID, uuid.UUID) error
+}
+
+type ConversationToucher interface {
+	Touch(context.Context, uuid.UUID, uuid.UUID) error
+}
+
 type MessageRepository interface {
 	Create(context.Context, domain.Message) (domain.Message, error)
 	ListByConversation(context.Context, uuid.UUID) ([]domain.Message, error)
+}
+
+type MessagePage struct {
+	Items   []domain.Message
+	HasMore bool
+}
+
+type PagedMessageRepository interface {
+	ListByConversationPage(context.Context, uuid.UUID, int, int) (MessagePage, error)
 }

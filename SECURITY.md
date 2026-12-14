@@ -58,3 +58,6 @@ Android: токены держать в хранилище, защищённом
 ## Операционная защита
 
 Секреты окружения управляются secret manager, минимальные DB права у приложения, TLS до PostgreSQL при удалённом соединении, шифрованные резервные копии, проверяемое восстановление и аудит доступа. Ключ шифрования и бэкапы контролируются раздельно.
+## Phase 3.8 conversation history
+
+Conversation and message queries are scoped by the authenticated user. A foreign or missing conversation is reported as `404`, avoiding an ownership oracle. The client cannot supply `user_id` as an authorization source. Completion history writes use the same owner check; user content is saved before provider execution, while assistant content is saved only after a successful complete response or completed stream. Provider failures and request cancellation never mark a partial assistant response as complete.

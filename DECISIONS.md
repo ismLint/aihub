@@ -34,6 +34,7 @@
 | ADR-028 | Принято | Provider API keys шифруются AES-256-GCM ключом `PROVIDER_ENCRYPTION_KEY` (Base64, 32 bytes), в API возвращается только mask; default connection откладывается | Existing `provider_connections` has no default state; adding a non-secret `api_key_hint` avoids decrypting credentials for list/detail |
 | ADR-029 | Принято | Phase 3.6 uses fixed server-side provider adapters and a synchronous unified completion API; no client-supplied upstream URLs, automatic retries, or model discovery | Prevents SSRF and retry side effects while keeping provider-specific wire formats isolated and testable |
 | ADR-030 | Принято | Phase 3.7 adds a separate SSE endpoint over the existing gateway; adapters emit typed normalized events, and the server emits JSON `error` events after HTTP streaming starts | HTTP status cannot change after SSE begins; raw provider events and credentials remain internal; client cancellation cancels the upstream request |
+| ADR-031 | Принято | Phase 3.8 saves the authenticated user's message before provider execution, but persists an assistant message only after a successful non-streaming response or `message_end` stream event | Provider failure/cancellation leaves the user message for audit/history and never presents a partial assistant response as complete; requests without `conversation_id` remain backward-compatible and do not persist history |
 
 ## Несогласованность/вопросы
 
