@@ -87,6 +87,14 @@ func (r postgresSessions) Revoke(ctx context.Context, sessionID, userID uuid.UUI
 	return nil
 }
 
+func (r postgresSessions) RevokeOtherSessions(ctx context.Context, userID, exceptSessionID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `UPDATE sessions SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP), last_used_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`, userID, exceptSessionID)
+	if err != nil {
+		return fmt.Errorf("revoke other sessions: %w", err)
+	}
+	return nil
+}
+
 func mapDatabaseError(err error) error {
 	if err == nil {
 		return nil
@@ -138,18 +146,63 @@ func (r postgresUsers) GetByEmail(ctx context.Context, email string) (UserCreden
 	return credential, nil
 }
 
+func (r postgresUsers) GetCredentialByID(ctx context.Context, id uuid.UUID) (UserCredential, error) {
+	var credential UserCredential
+	err := r.pool.QueryRow(ctx, `SELECT id, username, email, password_hash, created_at, updated_at FROM users WHERE id = $1`, id).
+		Scan(&credential.User.ID, &credential.User.Username, &credential.User.Email, &credential.PasswordHash, &credential.User.CreatedAt, &credential.User.UpdatedAt)
+	if err != nil {
+		return UserCredential{}, fmt.Errorf("get user credential: %w", mapDatabaseError(err))
+	}
+	return credential, nil
+}
+
+func (r postgresUsers) UpdateProfile(ctx context.Context, id uuid.UUID, username, email *string) (domain.User, error) {
+	var user domain.User
+	err := r.pool.QueryRow(ctx, `UPDATE users SET username = COALESCE($2, username), email = COALESCE($3, email), updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, username, email, created_at, updated_at`, id, username, email).
+		Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &user.UpdatedAt)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("update user profile: %w", mapDatabaseError(err))
+	}
+	return user, nil
+}
+
+func (r postgresUsers) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) error {
+	result, err := r.pool.Exec(ctx, `UPDATE users SET password_hash = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, id, passwordHash)
+	if err != nil {
+		return fmt.Errorf("update user password: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r postgresUsers) Delete(ctx context.Context, id uuid.UUID) error {
+	result, err := r.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete user: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 type postgresConnections struct{ pool *pgxpool.Pool }
 
 func (r postgresConnections) Create(ctx context.Context, connection domain.ProviderConnection) (domain.ProviderConnection, error) {
 	if connection.ID == uuid.Nil {
 		connection.ID = uuid.New()
 	}
+	if connection.APIKeyHint == "" {
+		connection.APIKeyHint = "••••"
+	}
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO provider_connections
-		(id, user_id, provider, name, encrypted_api_key, api_key_nonce, key_version)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		(id, user_id, provider, name, encrypted_api_key, api_key_nonce, key_version, api_key_hint)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING created_at, updated_at`, connection.ID, connection.UserID, connection.Provider,
-		connection.Name, connection.EncryptedAPIKey, connection.APIKeyNonce, nullableString(connection.KeyVersion)).
+		connection.Name, connection.EncryptedAPIKey, connection.APIKeyNonce, nullableString(connection.KeyVersion), connection.APIKeyHint).
 		Scan(&connection.CreatedAt, &connection.UpdatedAt)
 	if err != nil {
 		return domain.ProviderConnection{}, fmt.Errorf("create provider connection: %w", mapDatabaseError(err))
@@ -160,8 +213,8 @@ func (r postgresConnections) Create(ctx context.Context, connection domain.Provi
 func (r postgresConnections) GetByID(ctx context.Context, userID, id uuid.UUID) (domain.ProviderConnection, error) {
 	var connection domain.ProviderConnection
 	var keyVersion pgtype.Text
-	err := r.pool.QueryRow(ctx, `SELECT id, user_id, provider, name, encrypted_api_key, api_key_nonce, key_version, created_at, updated_at FROM provider_connections WHERE user_id = $1 AND id = $2`, userID, id).
-		Scan(&connection.ID, &connection.UserID, &connection.Provider, &connection.Name, &connection.EncryptedAPIKey, &connection.APIKeyNonce, &keyVersion, &connection.CreatedAt, &connection.UpdatedAt)
+	err := r.pool.QueryRow(ctx, `SELECT id, user_id, provider, name, encrypted_api_key, api_key_nonce, key_version, api_key_hint, created_at, updated_at FROM provider_connections WHERE user_id = $1 AND id = $2`, userID, id).
+		Scan(&connection.ID, &connection.UserID, &connection.Provider, &connection.Name, &connection.EncryptedAPIKey, &connection.APIKeyNonce, &keyVersion, &connection.APIKeyHint, &connection.CreatedAt, &connection.UpdatedAt)
 	if err != nil {
 		return domain.ProviderConnection{}, fmt.Errorf("get provider connection: %w", mapDatabaseError(err))
 	}
@@ -172,7 +225,7 @@ func (r postgresConnections) GetByID(ctx context.Context, userID, id uuid.UUID) 
 }
 
 func (r postgresConnections) ListByUser(ctx context.Context, userID uuid.UUID) ([]domain.ProviderConnection, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id, user_id, provider, name, encrypted_api_key, api_key_nonce, key_version, created_at, updated_at FROM provider_connections WHERE user_id = $1 ORDER BY created_at, id`, userID)
+	rows, err := r.pool.Query(ctx, `SELECT id, user_id, provider, name, encrypted_api_key, api_key_nonce, key_version, api_key_hint, created_at, updated_at FROM provider_connections WHERE user_id = $1 ORDER BY created_at, id`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list provider connections: %w", err)
 	}
@@ -181,7 +234,7 @@ func (r postgresConnections) ListByUser(ctx context.Context, userID uuid.UUID) (
 	for rows.Next() {
 		var connection domain.ProviderConnection
 		var keyVersion pgtype.Text
-		if err := rows.Scan(&connection.ID, &connection.UserID, &connection.Provider, &connection.Name, &connection.EncryptedAPIKey, &connection.APIKeyNonce, &keyVersion, &connection.CreatedAt, &connection.UpdatedAt); err != nil {
+		if err := rows.Scan(&connection.ID, &connection.UserID, &connection.Provider, &connection.Name, &connection.EncryptedAPIKey, &connection.APIKeyNonce, &keyVersion, &connection.APIKeyHint, &connection.CreatedAt, &connection.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan provider connection: %w", err)
 		}
 		if keyVersion.Valid {
@@ -193,6 +246,37 @@ func (r postgresConnections) ListByUser(ctx context.Context, userID uuid.UUID) (
 		return nil, fmt.Errorf("iterate provider connections: %w", err)
 	}
 	return connections, nil
+}
+
+func (r postgresConnections) Update(ctx context.Context, userID, id uuid.UUID, name *string, credential *EncryptedCredential) (domain.ProviderConnection, error) {
+	var connection domain.ProviderConnection
+	var keyVersion pgtype.Text
+	var err error
+	if credential == nil {
+		err = r.pool.QueryRow(ctx, `UPDATE provider_connections SET name = COALESCE($3, name), updated_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND id = $2 RETURNING id, user_id, provider, name, encrypted_api_key, api_key_nonce, key_version, api_key_hint, created_at, updated_at`, userID, id, name).
+			Scan(&connection.ID, &connection.UserID, &connection.Provider, &connection.Name, &connection.EncryptedAPIKey, &connection.APIKeyNonce, &keyVersion, &connection.APIKeyHint, &connection.CreatedAt, &connection.UpdatedAt)
+	} else {
+		err = r.pool.QueryRow(ctx, `UPDATE provider_connections SET name = COALESCE($3, name), encrypted_api_key = $4, api_key_nonce = $5, key_version = $6, api_key_hint = $7, updated_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND id = $2 RETURNING id, user_id, provider, name, encrypted_api_key, api_key_nonce, key_version, api_key_hint, created_at, updated_at`, userID, id, name, credential.Ciphertext, credential.Nonce, credential.KeyVersion, credential.Hint).
+			Scan(&connection.ID, &connection.UserID, &connection.Provider, &connection.Name, &connection.EncryptedAPIKey, &connection.APIKeyNonce, &keyVersion, &connection.APIKeyHint, &connection.CreatedAt, &connection.UpdatedAt)
+	}
+	if err != nil {
+		return domain.ProviderConnection{}, fmt.Errorf("update provider connection: %w", mapDatabaseError(err))
+	}
+	if keyVersion.Valid {
+		connection.KeyVersion = keyVersion.String
+	}
+	return connection, nil
+}
+
+func (r postgresConnections) Delete(ctx context.Context, userID, id uuid.UUID) error {
+	result, err := r.pool.Exec(ctx, `DELETE FROM provider_connections WHERE user_id = $1 AND id = $2`, userID, id)
+	if err != nil {
+		return fmt.Errorf("delete provider connection: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 type postgresConversations struct{ pool *pgxpool.Pool }

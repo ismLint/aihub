@@ -15,6 +15,7 @@ type ProviderConnection struct {
 	EncryptedAPIKey []byte
 	APIKeyNonce     []byte
 	KeyVersion      string
+	APIKeyHint      string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }

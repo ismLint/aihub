@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"time"
@@ -11,6 +12,7 @@ type Config struct {
 	HTTPAddr              string
 	DatabaseURL           string
 	JWTSecret             string
+	ProviderEncryptionKey []byte
 	JWTIssuer             string
 	JWTAudience           string
 	AccessTokenTTL        time.Duration
@@ -43,6 +45,11 @@ func Load() (Config, error) {
 	if c.JWTIssuer == "" || c.JWTAudience == "" {
 		return Config{}, fmt.Errorf("JWT_ISSUER and JWT_AUDIENCE must not be empty")
 	}
+	providerKey, decodeErr := base64.StdEncoding.DecodeString(os.Getenv("PROVIDER_ENCRYPTION_KEY"))
+	if decodeErr != nil || len(providerKey) != 32 {
+		return Config{}, fmt.Errorf("PROVIDER_ENCRYPTION_KEY must be valid Base64 encoding of exactly 32 bytes")
+	}
+	c.ProviderEncryptionKey = providerKey
 
 	var err error
 	if c.HTTPReadTimeout, err = duration("HTTP_READ_TIMEOUT", 5*time.Second); err != nil {

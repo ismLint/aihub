@@ -52,6 +52,16 @@ func (f *fakeSessions) Revoke(_ context.Context, sessionID, _ uuid.UUID) error {
 	f.revoked[sessionID] = true
 	return nil
 }
+func (f *fakeSessions) RevokeOtherSessions(_ context.Context, userID, exceptSessionID uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, session := range f.items {
+		if session.UserID == userID && session.ID != exceptSessionID {
+			f.revoked[session.ID] = true
+		}
+	}
+	return nil
+}
 
 func (f *fakeUsers) Create(_ context.Context, user domain.User, hash string) (domain.User, error) {
 	if f.err != nil {
@@ -67,6 +77,23 @@ func (f *fakeUsers) GetByID(context.Context, uuid.UUID) (domain.User, error) {
 func (f *fakeUsers) GetByEmail(context.Context, string) (repository.UserCredential, error) {
 	return repository.UserCredential{User: f.created, PasswordHash: f.hash}, f.err
 }
+func (f *fakeUsers) GetCredentialByID(context.Context, uuid.UUID) (repository.UserCredential, error) {
+	return repository.UserCredential{User: f.created, PasswordHash: f.hash}, f.err
+}
+func (f *fakeUsers) UpdateProfile(_ context.Context, _ uuid.UUID, username, email *string) (domain.User, error) {
+	if username != nil {
+		f.created.Username = *username
+	}
+	if email != nil {
+		f.created.Email = *email
+	}
+	return f.created, f.err
+}
+func (f *fakeUsers) UpdatePassword(_ context.Context, _ uuid.UUID, hash string) error {
+	f.hash = hash
+	return f.err
+}
+func (f *fakeUsers) Delete(context.Context, uuid.UUID) error { return f.err }
 
 func TestRegisterHashesPasswordAndNormalizesEmail(t *testing.T) {
 	repo := &fakeUsers{}

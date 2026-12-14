@@ -42,6 +42,14 @@ func (f authHandlerUsers) GetByID(context.Context, uuid.UUID) (domain.User, erro
 func (f authHandlerUsers) GetByEmail(context.Context, string) (repository.UserCredential, error) {
 	return repository.UserCredential{User: f.user, PasswordHash: f.hash}, nil
 }
+func (f authHandlerUsers) GetCredentialByID(context.Context, uuid.UUID) (repository.UserCredential, error) {
+	return repository.UserCredential{User: f.user, PasswordHash: f.hash}, nil
+}
+func (f authHandlerUsers) UpdateProfile(context.Context, uuid.UUID, *string, *string) (domain.User, error) {
+	return f.user, nil
+}
+func (authHandlerUsers) UpdatePassword(context.Context, uuid.UUID, string) error { return nil }
+func (authHandlerUsers) Delete(context.Context, uuid.UUID) error                 { return nil }
 
 type authHandlerSessions struct {
 	mu       sync.Mutex
@@ -76,12 +84,32 @@ func (f *authHandlerSessions) Revoke(_ context.Context, sessionID, _ uuid.UUID) 
 	f.revoked[sessionID] = true
 	return nil
 }
+func (f *authHandlerSessions) RevokeOtherSessions(_ context.Context, userID, exceptSessionID uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, session := range f.sessions {
+		if session.UserID == userID && session.ID != exceptSessionID {
+			f.revoked[session.ID] = true
+		}
+	}
+	return nil
+}
 func (handlerUsers) GetByID(context.Context, uuid.UUID) (domain.User, error) {
 	return domain.User{}, repository.ErrNotFound
 }
 func (handlerUsers) GetByEmail(context.Context, string) (repository.UserCredential, error) {
 	return repository.UserCredential{}, repository.ErrNotFound
 }
+func (handlerUsers) GetCredentialByID(context.Context, uuid.UUID) (repository.UserCredential, error) {
+	return repository.UserCredential{}, repository.ErrNotFound
+}
+func (handlerUsers) UpdateProfile(context.Context, uuid.UUID, *string, *string) (domain.User, error) {
+	return domain.User{}, repository.ErrNotFound
+}
+func (handlerUsers) UpdatePassword(context.Context, uuid.UUID, string) error {
+	return repository.ErrNotFound
+}
+func (handlerUsers) Delete(context.Context, uuid.UUID) error { return repository.ErrNotFound }
 
 func TestRegisterHandler(t *testing.T) {
 	service := auth.NewService(handlerUsers{})

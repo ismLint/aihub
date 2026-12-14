@@ -12,8 +12,11 @@ import (
 	"time"
 
 	"github.com/ismlint/aihub/backend/internal/auth"
+	"github.com/ismlint/aihub/backend/internal/credentials"
+	providercrypto "github.com/ismlint/aihub/backend/internal/crypto"
 	"github.com/ismlint/aihub/backend/internal/domain"
 	"github.com/ismlint/aihub/backend/internal/repository"
+	"github.com/ismlint/aihub/backend/internal/users"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -41,8 +44,11 @@ func TestSchemaAndRepositories(t *testing.T) {
 	down := true
 	defer func() {
 		if down {
-			if err := goose.Down(db, "../../migrations"); err != nil {
-				t.Errorf("migrate down: %v", err)
+			for i := 0; i < 3; i++ {
+				if err := goose.Down(db, "../../migrations"); err != nil {
+					t.Errorf("migrate down: %v", err)
+					break
+				}
 			}
 		}
 	}()
@@ -138,14 +144,33 @@ func TestSchemaAndRepositories(t *testing.T) {
 	if sessionCount < 2 {
 		t.Fatalf("expected persisted rotated sessions, got %d", sessionCount)
 	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM users WHERE id = $1", registered.ID); err != nil {
+	profileService := users.NewService(repositories.Users, repositories.Sessions)
+	newUsername := "profile_user"
+	newEmail := "PROFILE@EXAMPLE.TEST"
+	profile, err := profileService.UpdateProfile(ctx, registered.ID, &newUsername, &newEmail)
+	if err != nil || profile.Username != newUsername || profile.Email != "profile@example.test" {
+		t.Fatalf("profile update = %+v, error = %v", profile, err)
+	}
+	var updatedHash string
+	if err := db.QueryRowContext(ctx, "SELECT password_hash FROM users WHERE id = $1", registered.ID).Scan(&updatedHash); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE user_id = $1", registered.ID).Scan(&sessionCount); err != nil {
+	rotatedClaims, err := tokenManager.ValidateAccess(rotated.AccessToken)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if sessionCount != 0 {
-		t.Fatalf("expected session cascade delete, got %d", sessionCount)
+	if err := profileService.ChangePassword(ctx, registered.ID, rotatedClaims.SessionID, "SecurePassword123!", "NewSecurePassword456!"); err != nil {
+		t.Fatal(err)
+	}
+	var changedHash string
+	if err := db.QueryRowContext(ctx, "SELECT password_hash FROM users WHERE id = $1", registered.ID).Scan(&changedHash); err != nil {
+		t.Fatal(err)
+	}
+	if changedHash == updatedHash || changedHash == "NewSecurePassword456!" {
+		t.Fatal("password hash was not replaced safely")
+	}
+	if _, err := sessionService.Login(ctx, "profile@example.test", "NewSecurePassword456!"); err != nil {
+		t.Fatalf("login with updated profile credentials: %v", err)
 	}
 	user, err := repositories.Users.Create(ctx, domain.User{Username: "schema-test", Email: "schema-test@example.test"}, "argon2id-placeholder")
 	if err != nil {
@@ -156,6 +181,19 @@ func TestSchemaAndRepositories(t *testing.T) {
 	}
 	if _, err := repositories.Users.Create(ctx, domain.User{Username: "other", Email: "SCHEMA-TEST@EXAMPLE.TEST"}, "argon2id-placeholder"); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("duplicate email error = %v", err)
+	}
+	duplicateEmail := "schema-test@example.test"
+	if _, err := profileService.UpdateProfile(ctx, registered.ID, nil, &duplicateEmail); !errors.Is(err, repository.ErrConflict) {
+		t.Fatalf("duplicate profile email error = %v", err)
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM users WHERE id = $1", registered.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE user_id = $1", registered.ID).Scan(&sessionCount); err != nil {
+		t.Fatal(err)
+	}
+	if sessionCount != 0 {
+		t.Fatalf("expected session cascade delete, got %d", sessionCount)
 	}
 
 	connection, err := repositories.Connections.Create(ctx, domain.ProviderConnection{UserID: user.ID, Provider: "openai", Name: "work"})
@@ -170,6 +208,36 @@ func TestSchemaAndRepositories(t *testing.T) {
 	}
 	otherUser, err := repositories.Users.Create(ctx, domain.User{Username: "schema-other", Email: "schema-other@example.test"}, "argon2id-placeholder")
 	if err != nil {
+		t.Fatal(err)
+	}
+	secretBox, err := providercrypto.NewSecretBox(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentialService := credentials.NewService(repositories.Connections, secretBox)
+	secureConnection, err := credentialService.Create(ctx, user.ID, "openai", "Secure", "sk-integration-placeholder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var storedCiphertext, storedNonce []byte
+	if err := db.QueryRowContext(ctx, "SELECT encrypted_api_key, api_key_nonce FROM provider_connections WHERE id = $1", secureConnection.ID).Scan(&storedCiphertext, &storedNonce); err != nil {
+		t.Fatal(err)
+	}
+	if string(storedCiphertext) == "sk-integration-placeholder" || len(storedNonce) != 12 {
+		t.Fatal("provider API key was not encrypted")
+	}
+	decrypted, err := secretBox.Decrypt(storedCiphertext, storedNonce)
+	if err != nil || string(decrypted) != "sk-integration-placeholder" {
+		t.Fatalf("provider API key decrypt = %q, %v", decrypted, err)
+	}
+	if _, err := credentialService.Get(ctx, otherUser.ID, secureConnection.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("cross-user provider connection error = %v", err)
+	}
+	replacementKey := "sk-replaced-placeholder"
+	if _, err := credentialService.Update(ctx, user.ID, secureConnection.ID, nil, &replacementKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := credentialService.Delete(ctx, user.ID, secureConnection.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repositories.Conversations.Create(ctx, domain.Conversation{UserID: otherUser.ID, ProviderConnectionID: &connection.ID, Title: "wrong owner"}); err == nil {
@@ -218,6 +286,9 @@ func TestSchemaAndRepositories(t *testing.T) {
 		t.Fatal("expected user delete to cascade to conversation")
 	}
 
+	if err := goose.Down(db, "../../migrations"); err != nil {
+		t.Fatalf("migrate down provider connections: %v", err)
+	}
 	if err := goose.Down(db, "../../migrations"); err != nil {
 		t.Fatalf("migrate down sessions: %v", err)
 	}

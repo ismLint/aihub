@@ -18,6 +18,12 @@ func NewRouter(db handler.Pinger, logger *slog.Logger, authHandlers ...http.Hand
 	if len(authHandlers) > 0 && authHandlers[0] != nil {
 		mux.Handle("/api/v1/auth/", http.StripPrefix("/api/v1/auth", authHandlers[0]))
 	}
+	if len(authHandlers) > 1 && authHandlers[1] != nil {
+		mux.Handle("/api/v1/users/", http.StripPrefix("/api/v1/users", authHandlers[1]))
+	}
+	if len(authHandlers) > 2 && authHandlers[2] != nil {
+		mux.Handle("/api/v1/providers/", http.StripPrefix("/api/v1/providers", authHandlers[2]))
+	}
 	return middleware.RequestID(middleware.Logging(logger)(middleware.Recovery(logger)(mux)))
 }
 

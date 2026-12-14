@@ -11,11 +11,14 @@ import (
 
 	"github.com/ismlint/aihub/backend/internal/auth"
 	"github.com/ismlint/aihub/backend/internal/config"
+	"github.com/ismlint/aihub/backend/internal/credentials"
+	providercrypto "github.com/ismlint/aihub/backend/internal/crypto"
 	"github.com/ismlint/aihub/backend/internal/database"
 	"github.com/ismlint/aihub/backend/internal/handler"
 	"github.com/ismlint/aihub/backend/internal/middleware"
 	"github.com/ismlint/aihub/backend/internal/repository"
 	"github.com/ismlint/aihub/backend/internal/server"
+	"github.com/ismlint/aihub/backend/internal/users"
 )
 
 func main() {
@@ -47,13 +50,27 @@ func run() error {
 	}
 	authService := auth.NewSessionService(repositories.Users, repositories.Sessions, tokenManager, cfg.RefreshTokenTTL)
 	authHandler := handler.NewAuthHandler(authService)
+	userHandler := handler.NewUserHandler(users.NewService(repositories.Users, repositories.Sessions))
+	secretBox, err := providercrypto.NewSecretBox(cfg.ProviderEncryptionKey)
+	if err != nil {
+		return err
+	}
+	providerHandler := handler.NewProviderConnectionHandler(credentials.NewService(repositories.Connections, secretBox))
 	authRoutes := http.NewServeMux()
 	authRoutes.HandleFunc("/register", handler.Register(authService))
 	authRoutes.HandleFunc("/login", authHandler.Login)
 	authRoutes.HandleFunc("/refresh", authHandler.Refresh)
 	authRoutes.Handle("/logout", middleware.Authenticate(tokenManager)(http.HandlerFunc(authHandler.Logout)))
 	authRoutes.Handle("/me", middleware.Authenticate(tokenManager)(http.HandlerFunc(authHandler.Me)))
-	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger, authRoutes))
+	userRoutes := http.NewServeMux()
+	protectedUserHandler := middleware.Authenticate(tokenManager)
+	userRoutes.Handle("/me", protectedUserHandler(http.HandlerFunc(userHandler.Profile)))
+	userRoutes.Handle("/me/password", protectedUserHandler(http.HandlerFunc(userHandler.Password)))
+	providerRoutes := http.NewServeMux()
+	protectedProviderHandler := middleware.Authenticate(tokenManager)(http.HandlerFunc(providerHandler.Connections))
+	providerRoutes.Handle("/connections", protectedProviderHandler)
+	providerRoutes.Handle("/connections/", protectedProviderHandler)
+	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger, authRoutes, userRoutes, providerRoutes))
 	serverErrors := make(chan error, 1)
 	go func() {
 		logger.Info("http server starting", "addr", cfg.HTTPAddr, "env", cfg.AppEnv)
