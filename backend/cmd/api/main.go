@@ -63,6 +63,7 @@ func run() error {
 		providers.NewOpenAIAdapter(providerClient, ""), providers.NewGeminiAdapter(providerClient, ""),
 		providers.NewAnthropicAdapter(providerClient, ""), providers.NewDeepSeekAdapter(providerClient, ""))
 	chatHandler := handler.NewChatHandler(gatewayService)
+	gatewayService.SetStreamTimeout(cfg.ProviderStreamTimeout)
 	authRoutes := http.NewServeMux()
 	authRoutes.HandleFunc("/register", handler.Register(authService))
 	authRoutes.HandleFunc("/login", authHandler.Login)
@@ -79,6 +80,7 @@ func run() error {
 	providerRoutes.Handle("/connections/", protectedProviderHandler)
 	chatRoutes := http.NewServeMux()
 	chatRoutes.Handle("/completions", middleware.Authenticate(tokenManager)(http.HandlerFunc(chatHandler.Completions)))
+	chatRoutes.Handle("/completions/stream", middleware.Authenticate(tokenManager)(http.HandlerFunc(chatHandler.Stream)))
 	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger, authRoutes, userRoutes, providerRoutes, chatRoutes))
 	serverErrors := make(chan error, 1)
 	go func() {

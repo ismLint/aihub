@@ -1,6 +1,6 @@
 # AI Hub Database
 
-## Phase 3.1 initial schema
+## Phase 3.1–3.5 schema
 
 Migration `backend/migrations/00001_initial_schema.sql` is the first implemented database boundary. It creates only the four foundation tables needed by the current backend:
 
@@ -15,7 +15,7 @@ provider_connections 1 ──── N conversations (nullable during foundation 
 | Table | Columns and rules |
 |---|---|
 | `users` | `id UUID PK`, `username TEXT NOT NULL`, `email TEXT NOT NULL`, `password_hash TEXT NOT NULL`, `created_at/updated_at TIMESTAMPTZ NOT NULL`; case-insensitive unique indexes on username and email |
-| `provider_connections` | `id UUID PK`, `user_id UUID NOT NULL FK users`, `provider TEXT NOT NULL`, `name TEXT NOT NULL`, nullable `encrypted_api_key BYTEA`, `api_key_nonce BYTEA`, `key_version TEXT`, timestamps; unique `(user_id, provider, name)` allows multiple named connections for one provider |
+| `provider_connections` | `id UUID PK`, `user_id UUID NOT NULL FK users`, `provider TEXT NOT NULL`, `name TEXT NOT NULL`, `encrypted_api_key BYTEA`, `api_key_nonce BYTEA`, `key_version TEXT`, `api_key_hint TEXT`, timestamps; unique `(user_id, provider, name)` allows multiple named connections for one provider |
 | `conversations` | `id UUID PK`, `user_id UUID NOT NULL FK users`, nullable `provider_connection_id UUID` with composite owner FK `(provider_connection_id,user_id)`, `title TEXT NOT NULL`, timestamps; title length <= 200; index `(user_id, updated_at DESC)` |
 | `messages` | `id UUID PK`, `conversation_id UUID NOT NULL FK conversations`, `role TEXT` restricted to `system/user/assistant`, non-empty `content TEXT`, `created_at TIMESTAMPTZ`; index `(conversation_id, created_at, id)` |
 
@@ -27,7 +27,15 @@ The provider connection link is nullable only because authentication, catalog an
 
 Apply migrations in filename order with `go run ./cmd/migrate -direction up`. Roll back the latest migration with `go run ./cmd/migrate -direction down`. The initial migration creates users first and drops messages, conversations, provider connections, then users on rollback. No previously applied migration was changed.
 
-The remaining tables described below (`sessions`, roles, catalog, credentials lifecycle fields, idempotency, settings and audit/outbox tables) are target architecture and are intentionally deferred to later phases; they are not silently created by Phase 3.1.
+The remaining tables described below (roles, catalog, credential lifecycle fields, idempotency, settings and audit/outbox tables) are target architecture and are intentionally deferred to later phases; they are not silently created by these migrations.
+
+Migration `backend/migrations/00002_sessions.sql` now creates the Phase 3.3 `sessions` table. Each login creates a user-bound session containing only a SHA-256 hash of a 256-bit refresh token. `family_id` links rotated tokens so replay of a revoked token revokes the remaining active family. Refresh rotation locks the old row with `SELECT ... FOR UPDATE`, marks it revoked, and inserts the replacement in one transaction. User deletion cascades to sessions.
+
+Phase 3.4 requires no schema migration. Existing `users.updated_at` is updated by profile and password changes; existing foreign keys already cascade account deletion to sessions, provider connections, conversations, and messages. Password changes revoke all sessions except the authenticated current session through a repository update scoped by `user_id`.
+
+Migration `backend/migrations/00003_provider_connection_hints.sql` adds `api_key_hint`, a non-secret display hint stored alongside encrypted credentials. It avoids decrypting API keys during list/detail operations. No default-connection column is introduced; default selection remains deferred.
+
+`sessions` columns are `id`, `user_id`, `family_id`, `refresh_token_hash` (unique 32-byte digest), `expires_at`, `created_at`, nullable `last_used_at`, and nullable `revoked_at`. Indexes cover user lookup, family replay revocation, and active expiry cleanup.
 
 ## Общие правила
 
@@ -50,7 +58,7 @@ PostgreSQL — источник истины для глобального ка�
 | auth_tokens | id, user_id, purpose (EMAIL_VERIFY/PASSWORD_RESET), token_hash unique, expires_at, consumed_at nullable, created_at; одноразовые токены подтверждения email и сброса пароля |
 | email_outbox | id, user_id, auth_token_id, event_type, encrypted_delivery_payload, status (PENDING/PROCESSING/SENT/DEAD), attempts, available_at, lease_until nullable, last_error_code nullable, created_at, sent_at nullable; durable transactional outbox для verification/reset писем |
 | user_roles | user_id, role_id, granted_by nullable, created_at; unique(user_id, role_id) |
-| sessions | id, user_id, refresh_token_hash, family_id, expires_at, created_at, last_used_at, revoked_at, replaced_by nullable, device_label nullable; unique(refresh_token_hash), unique(id,user_id,family_id), self-FK (replaced_by,user_id,family_id) → sessions(id,user_id,family_id) |
+| sessions | Implemented Phase 3.3 fields: id, user_id, family_id, refresh_token_hash, expires_at, created_at, last_used_at, revoked_at; unique(refresh_token_hash). `replaced_by` and `device_label` remain future extensions. |
 | providers | id, code unique (openai/gemini/anthropic/deepseek), display_name, adapter_key, enabled, config_json (только несекретные параметры), created_at, updated_at |
 | models | id, provider_id, external_model_id, display_name, enabled, capabilities_json, limits_json, sort_order; unique(provider_id, external_model_id) |
 | user_provider_credentials | id, user_id, provider_id, ciphertext nullable, nonce nullable, key_version nullable, key_fingerprint nullable, display_name nullable, status, last_validated_at, created_at, updated_at, deleted_at; unique(id,user_id,provider_id); несколько именованных подключений на provider разрешены для одного пользователя (ADR-017), уникальности per provider нет |
@@ -60,9 +68,11 @@ PostgreSQL — источник истины для глобального ка�
 | user_settings | user_id PK, settings_json, updated_at |
 | audit_logs | id, actor_user_id nullable, action, target_type, target_id nullable, outcome, request_id, metadata_json (allowlisted, no secrets), created_at |
 
-`sessions` вместо отдельной таблицы refresh_tokens связывает refresh-токен с устройством/сессией и позволяет отзывать сессию или семейство токенов. Храним только hash refresh token; исходное значение доступно только клиенту при выдаче. `replaced_by` связывает предыдущую сессию/токен с непосредственной заменой в той же `family_id` и у того же `user_id`. При обнаружении уже использованного/revoked токена атомарно отзывается вся семья (все sessions с теми же user_id и family_id); выдача новой пары токенов блокируется. Ограничения: unique hash; unique(id,user_id,family_id) для составной self-FK; индексы `(user_id, family_id)`, `(family_id, revoked_at)`, `(user_id, expires_at)` и partial index активных сессий по user_id.`
+`sessions` вместо отдельной таблицы refresh_tokens связывает refresh-токен с сессией и позволяет отзывать сессию или семейство токенов. Храним только hash refresh token; исходное значение доступно только клиенту при выдаче. При обнаружении уже использованного/revoked токена атомарно отзывается вся семья (все sessions с тем же `family_id`); выдача новой пары токенов блокируется. Индексы и partial expiry index описаны выше.
 
-Credentials используют AES-256-GCM: ciphertext включает зашифрованные байты, nonce хранится отдельно (12 байт), key_version указывает версию внешнего мастер-ключа. GCM tag хранится вместе с ciphertext. AAD включает credential id, user id, provider id и key_version, защищая контекст от перестановки шифротекста. Fingerprint, если нужен для распознавания повторно добавленного ключа, должен быть HMAC с отдельным серверным ключом, а не обычным хешем, и не позволяет восстановить секрет.
+Provider connections use AES-256-GCM: ciphertext includes the authentication tag, nonce is stored separately (12 bytes), `key_version` identifies the encryption format, and `api_key_hint` contains only a safe last-four display hint or generic mask. The encryption key is not stored in PostgreSQL.
+
+Phase 3.6 introduces no database migration. The gateway reuses these existing owner-scoped provider connection rows and decrypts credentials only for the outbound request; no provider request/response data or plaintext key is persisted.
 
 ## Надёжная доставка auth-писем
 

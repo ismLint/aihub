@@ -13,7 +13,7 @@ public final class LocalSettingsRepository implements SettingsRepository {
         preferences = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    @NonNull @Override public String getTheme() { return preferences.getString("theme", "Dark"); }
+    @NonNull @Override public String getTheme() { return preferences.getString("theme", "System default"); }
     @Override public void setTheme(@NonNull String theme) { preferences.edit().putString("theme", theme).apply(); }
     @NonNull @Override public String getLanguage() { return preferences.getString("language", "English"); }
     @Override public void setLanguage(@NonNull String language) { preferences.edit().putString("language", language).apply(); }

@@ -2,6 +2,8 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,8 +15,9 @@ import (
 const GeminiBaseURL = "https://generativelanguage.googleapis.com/v1beta"
 
 type GeminiAdapter struct {
-	client  *http.Client
-	baseURL string
+	client       *http.Client
+	streamClient *http.Client
+	baseURL      string
 }
 
 func NewGeminiAdapter(client *http.Client, baseURL string) *GeminiAdapter {
@@ -24,7 +27,7 @@ func NewGeminiAdapter(client *http.Client, baseURL string) *GeminiAdapter {
 	if baseURL == "" {
 		baseURL = GeminiBaseURL
 	}
-	return &GeminiAdapter{client: client, baseURL: baseURL}
+	return &GeminiAdapter{client: client, streamClient: streamHTTPClient(client), baseURL: baseURL}
 }
 func (a *GeminiAdapter) ID() string { return "gemini" }
 
@@ -86,4 +89,71 @@ func (a *GeminiAdapter) Complete(ctx context.Context, apiKey string, request gat
 		usage = &gateway.Usage{PromptTokens: result.UsageMetadata.PromptTokenCount, CompletionTokens: result.UsageMetadata.CandidatesTokenCount, TotalTokens: result.UsageMetadata.TotalTokenCount}
 	}
 	return gateway.CompletionResponse{Model: request.Model, AssistantMessage: gateway.Message{Role: "assistant", Content: choice.Content.Parts[0].Text}, FinishReason: choice.FinishReason, Usage: usage}, nil
+}
+
+func (a *GeminiAdapter) Stream(ctx context.Context, apiKey string, request gateway.CompletionRequest, emit func(gateway.StreamEvent) error) error {
+	body := geminiRequest{}
+	for _, message := range request.Messages {
+		if message.Role == "system" {
+			if body.SystemInstruction == nil {
+				body.SystemInstruction = &geminiContent{}
+			}
+			body.SystemInstruction.Parts = append(body.SystemInstruction.Parts, geminiPart{Text: message.Content})
+			continue
+		}
+		role := "user"
+		if message.Role == "assistant" {
+			role = "model"
+		}
+		body.Contents = append(body.Contents, geminiContent{Role: role, Parts: []geminiPart{{Text: message.Content}}})
+	}
+	body.GenerationConfig.Temperature, body.GenerationConfig.MaxOutputTokens = request.Temperature, request.MaxTokens
+	endpoint := providerURL(a.baseURL, "/models/"+url.PathEscape(request.Model)+":streamGenerateContent") + "?alt=sse"
+	response, err := openProviderStream(ctx, a.streamClient, endpoint, map[string]string{"x-goog-api-key": apiKey}, body)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if err := emit(gateway.StreamEvent{Type: gateway.StreamMessageStart}); err != nil {
+		return err
+	}
+	var finishReason string
+	var usage *gateway.Usage
+	var contentSeen bool
+	err = readSSE(ctx, response.Body, func(event sseEvent) error {
+		if event.Data == "" {
+			return nil
+		}
+		if hasProviderError(event.Data) {
+			return streamError(gateway.ProviderUnavailable, errors.New("provider returned a stream error"))
+		}
+		var chunk geminiResponse
+		if jsonErr := json.Unmarshal([]byte(event.Data), &chunk); jsonErr != nil {
+			return streamError(gateway.ProviderMalformedResponse, errors.New("provider stream event was not valid JSON"))
+		}
+		if chunk.UsageMetadata != nil {
+			usage = &gateway.Usage{PromptTokens: chunk.UsageMetadata.PromptTokenCount, CompletionTokens: chunk.UsageMetadata.CandidatesTokenCount, TotalTokens: chunk.UsageMetadata.TotalTokenCount}
+		}
+		for _, candidate := range chunk.Candidates {
+			if candidate.FinishReason != "" {
+				finishReason = candidate.FinishReason
+			}
+			for _, part := range candidate.Content.Parts {
+				if part.Text != "" {
+					contentSeen = true
+					if emitErr := emit(gateway.StreamEvent{Type: gateway.StreamContentDelta, Text: part.Text}); emitErr != nil {
+						return emitErr
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !contentSeen {
+		return streamError(gateway.ProviderMalformedResponse, errors.New("provider stream contained no content"))
+	}
+	return emit(gateway.StreamEvent{Type: gateway.StreamMessageEnd, Usage: usage, FinishReason: finishReason})
 }

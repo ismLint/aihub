@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -156,5 +157,125 @@ func TestProviderContextCancellationIsNotUnavailable(t *testing.T) {
 	var providerErr *gateway.ProviderError
 	if !errors.As(err, &providerErr) || providerErr.Kind != gateway.ProviderCanceled || !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation error = %+v", err)
+	}
+}
+
+func writeStreamChunks(w http.ResponseWriter, chunks ...string) {
+	flusher, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, chunk := range chunks {
+		_, _ = fmt.Fprint(w, chunk)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+}
+
+func collectStreamEvents(t *testing.T, stream func(func(gateway.StreamEvent) error) error) []gateway.StreamEvent {
+	t.Helper()
+	var events []gateway.StreamEvent
+	if err := stream(func(event gateway.StreamEvent) error { events = append(events, event); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
+func TestOpenAIStreamHandlesSplitEventsAndUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeStreamChunks(w,
+			"data: {\"choices\":[{\"delta\":{\"content\":\"Hel",
+			"lo\"}}]}\n\n: keepalive\n\n",
+			"data: {\"choices\":[{\"delta\":{\"content\":\"!\"},\"finish_reason\":\"stop\"}]}\n\n",
+			"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3,\"total_tokens\":5}}\n\n",
+			"data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	events := collectStreamEvents(t, func(emit func(gateway.StreamEvent) error) error {
+		return NewOpenAIAdapter(server.Client(), server.URL).Stream(context.Background(), "test-key", testRequest(), emit)
+	})
+	if len(events) != 4 || events[0].Type != gateway.StreamMessageStart || events[1].Text != "Hello" || events[2].Text != "!" || events[3].Type != gateway.StreamMessageEnd || events[3].Usage.TotalTokens != 5 {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestGeminiStreamParsesSSEChunks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("alt") != "sse" || r.Header.Get("x-goog-api-key") != "test-key" {
+			t.Fatalf("unexpected Gemini stream request: %s", r.URL.String())
+		}
+		writeStreamChunks(w,
+			"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hel",
+			"lo\"}]}}]}\n\n",
+			"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"totalTokenCount\":4}}\n\n")
+	}))
+	defer server.Close()
+	events := collectStreamEvents(t, func(emit func(gateway.StreamEvent) error) error {
+		return NewGeminiAdapter(server.Client(), server.URL).Stream(context.Background(), "test-key", testRequest(), emit)
+	})
+	if len(events) != 4 || events[1].Text != "Hello" || events[2].Text != "!" || events[3].FinishReason != "STOP" || events[3].Usage.TotalTokens != 4 {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestAnthropicStreamIgnoresPingAndParsesLifecycle(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeStreamChunks(w,
+			"event: message_start\ndata: {\"message\":{\"usage\":{\"input_tokens\":2}}}\n\n",
+			"event: ping\ndata: {}\n\n",
+			"event: content_block_delta\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\n",
+			"event: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":3}}\n\n",
+			"event: message_stop\ndata: {}\n\n")
+	}))
+	defer server.Close()
+	events := collectStreamEvents(t, func(emit func(gateway.StreamEvent) error) error {
+		return NewAnthropicAdapter(server.Client(), server.URL).Stream(context.Background(), "test-key", testRequest(), emit)
+	})
+	if len(events) != 3 || events[1].Text != "Hello" || events[2].FinishReason != "end_turn" || events[2].Usage.TotalTokens != 5 {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestOpenAIStreamRejectsMalformedEvent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeStreamChunks(w, "data: {not-json}\n\n")
+	}))
+	defer server.Close()
+	err := NewOpenAIAdapter(server.Client(), server.URL).Stream(context.Background(), "test-key", testRequest(), func(gateway.StreamEvent) error { return nil })
+	var providerErr *gateway.ProviderError
+	if !errors.As(err, &providerErr) || providerErr.Kind != gateway.ProviderMalformedResponse {
+		t.Fatalf("malformed stream error = %v", err)
+	}
+}
+
+func TestOpenAIStreamRejectsUpstreamDisconnect(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeStreamChunks(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n")
+	}))
+	defer server.Close()
+	err := NewOpenAIAdapter(server.Client(), server.URL).Stream(context.Background(), "test-key", testRequest(), func(gateway.StreamEvent) error { return nil })
+	var providerErr *gateway.ProviderError
+	if !errors.As(err, &providerErr) || providerErr.Kind != gateway.ProviderMalformedResponse {
+		t.Fatalf("disconnect error = %v", err)
+	}
+}
+
+func TestOpenAIStreamContextTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	err := NewOpenAIAdapter(server.Client(), server.URL).Stream(ctx, "test-key", testRequest(), func(gateway.StreamEvent) error { return nil })
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("stream timeout error = %v", err)
 	}
 }

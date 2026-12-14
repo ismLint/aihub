@@ -1,6 +1,5 @@
 package com.ismlint.aihub.presentation.history;
 
-import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -11,6 +10,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
@@ -43,7 +43,7 @@ public final class HistoryFragment extends Fragment {
         if (messages.isEmpty()) {
             TextView empty = new TextView(requireContext());
             empty.setText(R.string.history_empty);
-            empty.setTextColor(Color.rgb(154, 149, 160));
+            empty.setTextColor(ContextCompat.getColor(requireContext(), R.color.auth_label));
             empty.setTextSize(15);
             empty.setGravity(Gravity.CENTER);
             binding.historyContainer.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -53,7 +53,7 @@ public final class HistoryFragment extends Fragment {
             ChatMessage userMessage = messages.get(i);
             TextView item = new TextView(requireContext());
             item.setText(userMessage.getText());
-            item.setTextColor(Color.WHITE);
+            item.setTextColor(ContextCompat.getColor(requireContext(), R.color.auth_text));
             item.setTextSize(15);
             item.setPadding(16, 16, 16, 16);
             item.setBackgroundResource(R.drawable.bg_card);

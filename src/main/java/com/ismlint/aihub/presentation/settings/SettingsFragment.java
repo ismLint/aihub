@@ -27,12 +27,19 @@ public final class SettingsFragment extends Fragment {
         binding.backButton.setOnClickListener(v -> Navigation.findNavController(v).navigateUp());
         binding.providersButton.setOnClickListener(v -> Navigation.findNavController(v).navigate(R.id.action_settings_to_providers));
         binding.appVersion.setText(getString(R.string.app_version, BuildConfig.VERSION_NAME));
-        binding.themeSpinner.setSelection(indexOf(getResources().getStringArray(R.array.theme_options), value(viewModel.getTheme(), "Dark")));
+        binding.themeSpinner.setSelection(indexOf(getResources().getStringArray(R.array.theme_options), value(viewModel.getTheme(), "System default")));
         binding.languageSpinner.setSelection(indexOf(getResources().getStringArray(R.array.language_options), value(viewModel.getLanguage(), "English")));
         binding.sendOnEnter.setChecked(Boolean.TRUE.equals(viewModel.getSendOnEnter().getValue()));
         binding.showHistory.setChecked(Boolean.TRUE.equals(viewModel.getShowHistory().getValue()));
         binding.notifications.setChecked(Boolean.TRUE.equals(viewModel.getNotifications().getValue()));
-        binding.themeSpinner.setOnItemSelectedListener(new SimpleItemListener() { @Override public void onSelected(AdapterView<?> p, View v, int position) { viewModel.setTheme(p.getItemAtPosition(position).toString()); }});
+        binding.themeSpinner.setOnItemSelectedListener(new SimpleItemListener() { @Override public void onSelected(AdapterView<?> p, View v, int position) {
+            String selected = p.getItemAtPosition(position).toString();
+            if (!selected.equals(viewModel.getTheme().getValue())) {
+                viewModel.setTheme(selected);
+                AIHubApplication.applyTheme(selected);
+                requireActivity().recreate();
+            }
+        }});
         binding.languageSpinner.setOnItemSelectedListener(new SimpleItemListener() { @Override public void onSelected(AdapterView<?> p, View v, int position) { viewModel.setLanguage(p.getItemAtPosition(position).toString()); }});
         binding.sendOnEnter.setOnCheckedChangeListener((button, checked) -> viewModel.setSendOnEnter(checked));
         binding.showHistory.setOnCheckedChangeListener((button, checked) -> viewModel.setShowHistory(checked));

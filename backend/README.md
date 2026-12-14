@@ -45,6 +45,7 @@ Optional variables and defaults are documented in `.env.example`:
 - `HTTP_IDLE_TIMEOUT=60s`
 - `HTTP_SHUTDOWN_TIMEOUT=10s`
 - `PROVIDER_HTTP_TIMEOUT=30s`
+- `PROVIDER_STREAM_TIMEOUT=5m`
 - `JWT_SECRET`, `PROVIDER_ENCRYPTION_KEY` and the JWT issuer/audience are required for the API.
 
 ## Run locally

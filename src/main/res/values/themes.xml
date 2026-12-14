@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.AIHub" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.AIHub" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/auth_lavender</item>
         <item name="colorOnPrimary">@color/auth_button_text</item>
         <item name="colorSecondary">@color/auth_lavender</item>
@@ -7,8 +7,8 @@
         <item name="colorOnSurface">@color/auth_text</item>
         <item name="colorError">@color/auth_error</item>
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:statusBarColor">@color/auth_background</item>
         <item name="android:navigationBarColor">@color/auth_background</item>
         <item name="android:windowBackground">@color/auth_background</item>

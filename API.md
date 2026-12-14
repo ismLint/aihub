@@ -6,12 +6,51 @@ Base URL: `/api/v1`. JSON UTF-8. Защищённые запросы перед�
 
 ## Authentication
 
+### Phase 3.2 registration
+
+`POST /auth/register` is public and creates a user with no authenticated session. Registration itself does not issue tokens; login/session issuance is described in Phase 3.3 below.
+
+Request:
+
+```json
+{"username":"testuser","email":"test@example.com","password":"SecurePassword123!"}
+```
+
+Successful response (`201 Created`):
+
+```json
+{"data":{"user":{"id":"uuid","username":"testuser","email":"test@example.com","createdAt":"2026-12-14T12:00:00Z"}},"meta":{}}
+```
+
+Errors: `400 invalid_request` for malformed JSON or invalid fields, `409 conflict` for a duplicate username/email, and `500 internal_error` for persistence failures. The response never contains the password or `password_hash`.
+
+### Phase 3.3 authentication
+
+`POST /auth/login` accepts `{"email":"test@example.com","password":"SecurePassword123!"}` and returns `200` with `accessToken`, `refreshToken`, `expiresIn` (seconds), and the public user. Invalid credentials return `401 invalid_credentials` without revealing whether the email exists.
+
+`POST /auth/refresh` accepts `{"refresh_token":"..."}` and returns a new access/refresh token pair. Every successful refresh revokes the presented refresh token and creates a replacement session. Reused, revoked, expired, malformed, or unknown refresh tokens return `401 invalid_refresh_token`.
+
+`POST /auth/logout` requires `Authorization: Bearer <accessToken>` and returns `{"data":{"ok":true},"meta":{}}`. It revokes the session identified by the access JWT. Logout intentionally does not accept a refresh token; if the access token has expired, the client must refresh first or wait for the session expiration policy.
+
+`GET /auth/me` requires a valid Bearer access token and returns the authenticated public user. Access JWTs last 15 minutes; refresh sessions last 30 days. JWTs contain user subject, session ID, issuer, audience, issued-at, and expiration claims.
+
+### Phase 3.4 user profile
+
+`GET /users/me` requires a Bearer access JWT and returns `{"data":{"id":"uuid","username":"ismlint","email":"user@example.com","createdAt":"timestamp"},"meta":{}}`. The user ID comes only from the authenticated request context.
+
+`PATCH /users/me` accepts a partial body containing only `username` and/or `email`, for example `{"email":"NEW@EXAMPLE.COM"}`. Username rules remain 3–32 ASCII letters/numbers/underscore; email is normalized to lowercase and validated. Empty updates or unknown fields return `400 invalid_request`; duplicate username/email returns `409 conflict`.
+
+`PATCH /users/me/password` accepts `{"current_password":"OldPassword123!","new_password":"NewSecurePassword456!"}`. The existing Argon2id policy applies. A wrong current password returns generic `401 invalid_credentials`; invalid new input returns `400 invalid_request`. On success, all other refresh sessions are revoked while the current session remains active.
+
+`DELETE /users/me` requires a Bearer access JWT and returns `{"data":{"ok":true},"meta":{}}`. No user ID is accepted. PostgreSQL cascades deletion to sessions and user-owned records. Persistent sessions are immediately removed; an already-issued access JWT remains cryptographically valid only until its normal 15-minute expiry.
+
 | Method / URL | Назначение, авторизация | Пример запроса → ответа | Возможные ошибки |
 |---|---|---|---|
-| POST /auth/register | Создать USER со статусом PENDING и выслать подтверждение email; публичный, без рабочей сессии до подтверждения | `{"email":"a@b.test","password":"..."}` → `{"data":{"user":{"id":"uuid","email":"a@b.test","status":"PENDING"},"verification":{"sent":true}},"meta":{}}` | 400, 409 email_taken, 429 |
-| POST /auth/login | Вход; публичный; только ACTIVE account получает tokens | `{"email":"a@b.test","password":"..."}` → `{"data":{"user":{"id":"uuid","status":"ACTIVE"},"tokens":{"accessToken":"…","expiresIn":900,"refreshToken":"…"}},"meta":{}}` | 400, 401 invalid_credentials/email_not_verified, 403 account_blocked, 429 |
-| POST /auth/refresh | Ротация refresh token; публичный, требует refresh token в body | `{"refreshToken":"…"}` → `{"data":{"accessToken":"…","expiresIn":900,"refreshToken":"new…"},"meta":{}}` | 400, 401 invalid_refresh_token/reuse_detected, 403 account_blocked |
-| POST /auth/logout | Отозвать текущую сессию; публичный с refresh token | `{"refreshToken":"…"}` → `{"data":{"ok":true},"meta":{}}` | 400, 401 invalid_refresh_token |
+| POST /auth/register | Создать пользователя; публичный, без рабочей сессии | `{"username":"testuser","email":"a@b.test","password":"..."}` → публичный user envelope из Phase 3.2 выше | 400 invalid_request, 409 conflict, 500 internal_error |
+| POST /auth/login | Вход; публичный; создаёт persistent session и пару токенов | `{"email":"a@b.test","password":"..."}` → `{"data":{"user":{"id":"uuid","email":"a@b.test"},"accessToken":"…","expiresIn":900,"refreshToken":"…"},"meta":{}}` | 400, 401 invalid_credentials, 500 internal_error |
+| POST /auth/refresh | Ротация refresh token; публичный, требует refresh token в body | `{"refresh_token":"…"}` → `{"data":{"accessToken":"…","expiresIn":900,"refreshToken":"new…"},"meta":{}}` | 400, 401 invalid_refresh_token, 500 internal_error |
+| POST /auth/logout | Отозвать текущую сессию; требует Bearer access JWT | — → `{"data":{"ok":true},"meta":{}}` | 401 unauthenticated, 500 internal_error |
+| GET /auth/me | Получить текущего пользователя; требует Bearer access JWT | — → публичный user envelope | 401 unauthenticated, 500 internal_error |
 | POST /auth/password/forgot | Запросить письмо для восстановления; публичный, одинаковый ответ для известного/неизвестного email | `{"email":"a@b.test"}` → `{"data":{"accepted":true},"meta":{}}` | 400, 429 |
 | POST /auth/password/reset | Сменить пароль по одноразовому reset token из письма; публичный | `{"token":"…","newPassword":"…"}` → `{"data":{"ok":true},"meta":{}}` | 400, 401 invalid_or_expired_token, 429 |
 | POST /auth/password/change | Сменить пароль текущего пользователя; USER/ADMIN, требует текущий пароль | `{"currentPassword":"…","newPassword":"…"}` → `{"data":{"ok":true},"meta":{}}` | 400, 401, 403, 429 |
@@ -22,8 +61,10 @@ Base URL: `/api/v1`. JSON UTF-8. Защищённые запросы перед�
 
 | Method / URL | Назначение, авторизация | Пример запроса → ответа | Возможные ошибки |
 |---|---|---|---|
-| GET /users/me | Текущий user и роли; USER/ADMIN | — → `{"data":{"id":"uuid","email":"a@b.test","roles":["USER"],"status":"ACTIVE"},"meta":{}}` | 401, 403 |
-| DELETE /users/me | Запросить удаление аккаунта и связанных данных согласно retention; USER/ADMIN | `{"password":"..."}` → `{"data":{"status":"deletion_scheduled"},"meta":{}}` | 400, 401, 409 deletion_unavailable, 429 |
+| GET /users/me | Публичный профиль текущего user; требует Bearer JWT | — → `{"data":{"id":"uuid","username":"testuser","email":"a@b.test","createdAt":"…"},"meta":{}}` | 401, 404, 500 |
+| PATCH /users/me | Частично изменить username/email; требует Bearer JWT | `{"email":"new@example.com"}` → обновлённый public user | 400, 401, 409 conflict, 500 |
+| PATCH /users/me/password | Сменить пароль; требует Bearer JWT | `{"current_password":"…","new_password":"…"}` → `{"data":{"ok":true},"meta":{}}` | 400, 401 invalid_credentials, 500 |
+| DELETE /users/me | Немедленно удалить текущий аккаунт; требует Bearer JWT | — → `{"data":{"ok":true},"meta":{}}` | 401, 500 |
 
 ## Profile
 
@@ -42,6 +83,22 @@ Base URL: `/api/v1`. JSON UTF-8. Защищённые запросы перед�
 | GET /providers/{providerId} | Описание включённого провайдера; USER/ADMIN | — → `{"data":{"id":"uuid","code":"openai","name":"OpenAI","capabilities":["text"]},"meta":{}}` | 401, 404 |
 
 ## Credentials
+
+### Phase 3.5 provider connections
+
+All provider-connection endpoints require `Authorization: Bearer <accessToken>`. Supported provider identifiers are `openai`, `gemini`, `anthropic`, and `deepseek`. No external provider API calls or validation are performed in this phase.
+
+| Method / URL | Назначение | Пример | Возможные ошибки |
+|---|---|---|---|
+| POST `/providers/connections` | Создать собственное подключение | `{"provider":"openai","name":"Work","api_key":"sk-example"}` → public connection, `201` | 400 invalid_request/unsupported_provider, 401, 409, 500 |
+| GET `/providers/connections` | Список только своих подключений | — → `{"data":{"connections":[...]},"meta":{}}` | 401, 500 |
+| GET `/providers/connections/{id}` | Получить metadata своего подключения | — → public connection | 401, 404, 500 |
+| PATCH `/providers/connections/{id}` | Изменить name и/или заменить `api_key` | `{"name":"Personal","api_key":"new-key"}` → public connection | 400, 401, 404, 409, 500 |
+| DELETE `/providers/connections/{id}` | Удалить своё подключение | — → `{"data":{"ok":true},"meta":{}}` | 401, 404, 500 |
+
+Responses contain only `id`, `provider`, `name`, `apiKeyMasked`, `createdAt`, and `updatedAt`. They never contain plaintext API keys, ciphertext, nonces, or encryption configuration. `apiKeyMasked` is a display hint only; short/unusual keys use the generic `••••` mask. Default connections are deferred because the existing schema has no default state.
+
+The legacy `/credentials` examples below describe the future provider catalog/credential contract and are not Phase 3.5 routes; use `/providers/connections` for the implemented API.
 
 Пользователь может иметь несколько именованных подключений одного provider; label опционален. Повторное подключение разрешено, отдельного ограничения «одно подключение на provider» нет.
 
@@ -74,6 +131,45 @@ Base URL: `/api/v1`. JSON UTF-8. Защищённые запросы перед�
 | GET /conversations/{conversationId} | Детали своего диалога и пагинация сообщений; USER/ADMIN | query `?messagesCursor=…&limit=50` → `{"data":{"id":"uuid","messages":[{"id":"uuid","role":"USER","text":"Hello"}],"nextCursor":null},"meta":{}}` | 401, 404 |
 | PATCH /conversations/{conversationId} | Переименовать/архивировать свой диалог; USER/ADMIN | `{"title":"Project"}` → `{"data":{"id":"uuid","title":"Project"},"meta":{}}` | 400, 401, 404 |
 | DELETE /conversations/{conversationId} | Удалить свой диалог и сообщения; USER/ADMIN | — → `{"data":{"ok":true},"meta":{}}` | 401, 404 |
+
+## AI Gateway: chat completions
+
+`POST /api/v1/chat/completions` requires a Bearer access token and sends a non-streaming completion through an owned provider connection.
+
+```json
+{"provider_connection_id":"uuid","model":"provider-model","messages":[{"role":"user","content":"Hello"}],"temperature":0.7,"max_tokens":1000}
+```
+
+Supported providers are `openai`, `gemini`, `anthropic`, and `deepseek`. Requests contain 1–50 messages (roles `system`, `user`, `assistant`), each up to 32 KiB and 128 KiB total; temperature is 0–2 and `max_tokens` is 0–131072. The connection is always resolved for the authenticated user.
+
+Successful response (`200`, standard `data` envelope) contains `requestId`, `provider`, `model`, `assistantMessage`, and available `usage`/`finishReason` metadata. `usage` is omitted when the provider does not return token usage. Finish reason values remain provider-specific in this initial implementation. Errors use stable codes including `invalid_request`, `not_found`, `provider_rate_limited`, `provider_unavailable`, `provider_timeout`, and `provider_malformed_response`; raw provider bodies are never returned. A valid upstream `Retry-After` delay is forwarded for rate limits. Streaming is available at the endpoint below; retries, model discovery, history, and tool calls remain deferred.
+
+### Streaming completions
+
+`POST /api/v1/chat/completions/stream` uses the same authenticated request body and provider ownership rules. Before the first SSE event, validation, connection lookup, credential decryption, and upstream connection establishment must succeed; failures use the ordinary JSON error envelope. After streaming starts, failures are sent as an SSE `error` event because the HTTP status is already `200`. The upstream stream is bounded by `PROVIDER_STREAM_TIMEOUT` (default `5m`); the ordinary HTTP write deadline is cleared for the stream and the provider timeout remains the lifecycle bound.
+
+Headers:
+
+```text
+Content-Type: text/event-stream; charset=utf-8
+Cache-Control: no-cache
+X-Accel-Buffering: no
+```
+
+Events are ordered as `message_start`, zero or more `content_delta`, then `message_end`. Each event is separated by a blank line:
+
+```text
+event: message_start
+data: {"requestId":"uuid","provider":"openai","model":"gpt-model"}
+
+event: content_delta
+data: {"text":"Hello"}
+
+event: message_end
+data: {"finishReason":"stop","usage":{"promptTokens":2,"completionTokens":3,"totalTokens":5}}
+```
+
+Errors use `event: error` with `{ "code": "provider_unavailable", "message": "Provider unavailable" }`. Provider payloads and credentials are never forwarded. The server stops the upstream request when the client context is canceled. Usage may be unavailable, and finish reason values remain provider-specific across providers.
 
 ## Administration
 

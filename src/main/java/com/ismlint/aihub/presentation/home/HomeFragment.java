@@ -1,6 +1,6 @@
 package com.ismlint.aihub.presentation.home;
 
-import android.graphics.Color;
+import android.animation.ValueAnimator;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -26,6 +26,8 @@ import java.util.List;
 public final class HomeFragment extends Fragment {
     private FragmentHomeBinding binding;
     private HomeViewModel viewModel;
+    private ValueAnimator welcomeColorAnimator;
+    private ValueAnimator welcomePulseAnimator;
 
     @Nullable @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -59,6 +61,39 @@ public final class HomeFragment extends Fragment {
 
         viewModel.getSelectedModel().observe(getViewLifecycleOwner(), binding.modelName::setText);
         viewModel.getMessages().observe(getViewLifecycleOwner(), this::renderMessages);
+        binding.welcomeMessage.setText(getString(R.string.home_welcome,
+                ((AIHubApplication) requireActivity().getApplication()).getAppContainer()
+                        .sessionRepository.getUsername()));
+        startWelcomeAnimation();
+    }
+
+    private void startWelcomeAnimation() {
+        welcomeColorAnimator = ValueAnimator.ofFloat(0f, 1f);
+        welcomeColorAnimator.setDuration(5200);
+        welcomeColorAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        welcomeColorAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        welcomeColorAnimator.addUpdateListener(animation -> {
+            if (binding != null) {
+                binding.welcomeGlow.setColorPhase((Float) animation.getAnimatedValue());
+            }
+        });
+        welcomeColorAnimator.start();
+
+        welcomePulseAnimator = ValueAnimator.ofFloat(0f, 1f);
+        welcomePulseAnimator.setDuration(1800);
+        welcomePulseAnimator.setStartDelay(200);
+        welcomePulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        welcomePulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        welcomePulseAnimator.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        welcomePulseAnimator.addUpdateListener(animation -> {
+            if (binding == null) return;
+            float progress = (Float) animation.getAnimatedValue();
+            binding.welcomeGlow.setAlpha(0.13f + progress * 0.10f);
+            float scale = 1.0f + progress * 0.035f;
+            binding.welcomeGlow.setScaleX(scale);
+            binding.welcomeGlow.setScaleY(scale);
+        });
+        welcomePulseAnimator.start();
     }
 
     private void navigate(@NonNull View view, int action) {
@@ -90,20 +125,19 @@ public final class HomeFragment extends Fragment {
     private void renderMessages(@NonNull List<ChatMessage> messages) {
         binding.messagesContainer.removeAllViews();
         if (messages.isEmpty()) {
-            binding.messagesContainer.addView(binding.welcomeMessage);
+            binding.messagesContainer.addView(binding.welcomeContainer);
             binding.messagesContainer.setGravity(Gravity.CENTER);
             return;
         }
         binding.messagesContainer.setGravity(Gravity.BOTTOM);
         for (ChatMessage message : messages) {
-            TextView bubble = new TextView(requireContext());
-            bubble.setText(message.getText());
-            bubble.setTextColor(Color.WHITE);
-            bubble.setTextSize(13);
+            LinearLayout bubble = new LinearLayout(requireContext());
+            bubble.setOrientation(LinearLayout.VERTICAL);
             bubble.setGravity(Gravity.START);
             bubble.setPadding(16, 12, 16, 12);
             bubble.setBackgroundResource(message.isFromUser()
                     ? R.drawable.bg_message_user : R.drawable.bg_message_ai);
+            MarkdownRenderer.render(requireContext(), bubble, message.getText());
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     message.isFromUser() ? ViewGroup.LayoutParams.WRAP_CONTENT : 270,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -114,5 +148,12 @@ public final class HomeFragment extends Fragment {
         binding.messagesScroll.post(() -> binding.messagesScroll.fullScroll(View.FOCUS_DOWN));
     }
 
-    @Override public void onDestroyView() { super.onDestroyView(); binding = null; }
+    @Override public void onDestroyView() {
+        if (welcomeColorAnimator != null) welcomeColorAnimator.cancel();
+        if (welcomePulseAnimator != null) welcomePulseAnimator.cancel();
+        welcomeColorAnimator = null;
+        welcomePulseAnimator = null;
+        super.onDestroyView();
+        binding = null;
+    }
 }

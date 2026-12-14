@@ -18,6 +18,7 @@ type Config struct {
 	AccessTokenTTL        time.Duration
 	RefreshTokenTTL       time.Duration
 	ProviderHTTPTimeout   time.Duration
+	ProviderStreamTimeout time.Duration
 	HTTPReadTimeout       time.Duration
 	HTTPReadHeaderTimeout time.Duration
 	HTTPWriteTimeout      time.Duration
@@ -75,6 +76,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if c.ProviderHTTPTimeout, err = duration("PROVIDER_HTTP_TIMEOUT", 30*time.Second); err != nil {
+		return Config{}, err
+	}
+	if c.ProviderStreamTimeout, err = duration("PROVIDER_STREAM_TIMEOUT", 5*time.Minute); err != nil {
 		return Config{}, err
 	}
 	return c, nil

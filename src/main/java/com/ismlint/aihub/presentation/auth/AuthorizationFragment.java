@@ -45,7 +45,10 @@ public final class AuthorizationFragment extends Fragment {
         setError(binding.identityLayout, result.identityError);
         setError(binding.passwordLayout, result.passwordError);
         if (result.isValid()) {
-            ((AIHubApplication) requireActivity().getApplication()).getAppContainer().sessionRepository.markLoggedIn();
+            AIHubApplication app = (AIHubApplication) requireActivity().getApplication();
+            app.getAppContainer().sessionRepository.markLoggedIn(
+                    app.getAppContainer().demoUserRepository.getUsername(),
+                    app.getAppContainer().demoUserRepository.getEmail());
             Navigation.findNavController(binding.getRoot()).navigate(R.id.action_authorization_to_home);
         }
     }

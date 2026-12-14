@@ -1,0 +1,23 @@
+<resources>
+    <color name="auth_background">#121319</color>
+    <color name="auth_text">#E3E1E9</color>
+    <color name="auth_label">#AAA9B3</color>
+    <color name="auth_field_background">#272830</color>
+    <color name="auth_field_text">#E3E1E9</color>
+    <color name="auth_field_hint">#AAA9B3</color>
+    <color name="auth_field_border">#494952</color>
+    <color name="auth_lavender">#BAC3FF</color>
+    <color name="auth_button_text">#252F73</color>
+    <color name="auth_error">#FFB4AB</color>
+    <color name="surface_container">#1D1E25</color>
+    <color name="surface_container_high">#272830</color>
+    <color name="message_ai_background">#2A2B33</color>
+    <color name="message_user_background">#30375F</color>
+    <color name="code_background">#24252C</color>
+    <color name="code_text">#DFE1FF</color>
+    <color name="icon_tint">#E3E1E9</color>
+    <color name="welcome_glow_left_start">#8D6BFF</color>
+    <color name="welcome_glow_left_end">#4E9DFF</color>
+    <color name="welcome_glow_right_start">#E86BFF</color>
+    <color name="welcome_glow_right_end">#8D6BFF</color>
+</resources>

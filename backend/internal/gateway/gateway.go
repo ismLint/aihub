@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	providercrypto "github.com/ismlint/aihub/backend/internal/crypto"
@@ -60,6 +61,32 @@ type Adapter interface {
 	Complete(context.Context, string, CompletionRequest) (CompletionResponse, error)
 }
 
+type StreamEventType string
+
+const (
+	StreamMessageStart StreamEventType = "message_start"
+	StreamContentDelta StreamEventType = "content_delta"
+	StreamMessageEnd   StreamEventType = "message_end"
+	StreamError        StreamEventType = "error"
+)
+
+type StreamEvent struct {
+	Type         StreamEventType
+	RequestID    string
+	Provider     string
+	Model        string
+	Text         string
+	Usage        *Usage
+	FinishReason string
+	ErrorCode    string
+	ErrorMessage string
+}
+
+type StreamAdapter interface {
+	ID() string
+	Stream(context.Context, string, CompletionRequest, func(StreamEvent) error) error
+}
+
 type ProviderErrorKind string
 
 const (
@@ -85,19 +112,82 @@ func (e *ProviderError) Error() string {
 func (e *ProviderError) Unwrap() error { return e.Err }
 
 type Service struct {
-	connections repository.ProviderConnectionRepository
-	box         *providercrypto.SecretBox
-	adapters    map[string]Adapter
+	connections   repository.ProviderConnectionRepository
+	box           *providercrypto.SecretBox
+	adapters      map[string]Adapter
+	streamers     map[string]StreamAdapter
+	streamTimeout time.Duration
 }
 
 func NewService(connections repository.ProviderConnectionRepository, box *providercrypto.SecretBox, adapters ...Adapter) *Service {
 	registered := make(map[string]Adapter, len(adapters))
+	streamers := make(map[string]StreamAdapter)
 	for _, adapter := range adapters {
 		if adapter != nil {
-			registered[strings.ToLower(adapter.ID())] = adapter
+			id := strings.ToLower(adapter.ID())
+			registered[id] = adapter
+			if streamer, ok := adapter.(StreamAdapter); ok {
+				streamers[id] = streamer
+			}
 		}
 	}
-	return &Service{connections: connections, box: box, adapters: registered}
+	return &Service{connections: connections, box: box, adapters: registered, streamers: streamers, streamTimeout: 5 * time.Minute}
+}
+
+func (s *Service) SetStreamTimeout(timeout time.Duration) {
+	if timeout > 0 {
+		s.streamTimeout = timeout
+	}
+}
+
+func (s *Service) RegisterStreamer(adapter StreamAdapter) {
+	if adapter != nil {
+		if s.streamers == nil {
+			s.streamers = make(map[string]StreamAdapter)
+		}
+		s.streamers[strings.ToLower(adapter.ID())] = adapter
+	}
+}
+
+func (s *Service) Stream(ctx context.Context, userID uuid.UUID, requestID string, request CompletionRequest, emit func(StreamEvent) error) error {
+	if err := ValidateRequest(request); err != nil {
+		return err
+	}
+	connection, err := s.connections.GetByID(ctx, userID, request.ProviderConnectionID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return ErrConnectionNotFound
+		}
+		return err
+	}
+	provider := strings.ToLower(connection.Provider)
+	streamer, ok := s.streamers[provider]
+	if !ok {
+		return ErrUnsupportedProvider
+	}
+	if s.box == nil || len(connection.EncryptedAPIKey) == 0 || len(connection.APIKeyNonce) == 0 {
+		return ErrCredentialUnavailable
+	}
+	secret, err := s.box.Decrypt(connection.EncryptedAPIKey, connection.APIKeyNonce)
+	if err != nil {
+		return ErrCredentialUnavailable
+	}
+	apiKey := string(secret)
+	clear(secret)
+	streamContext := ctx
+	cancel := func() {}
+	if s.streamTimeout > 0 {
+		streamContext, cancel = context.WithTimeout(ctx, s.streamTimeout)
+	}
+	defer cancel()
+	return streamer.Stream(streamContext, apiKey, request, func(event StreamEvent) error {
+		event.RequestID = requestID
+		event.Provider = provider
+		if event.Model == "" {
+			event.Model = request.Model
+		}
+		return emit(event)
+	})
 }
 
 func (s *Service) Complete(ctx context.Context, userID uuid.UUID, requestID string, request CompletionRequest) (CompletionResponse, error) {

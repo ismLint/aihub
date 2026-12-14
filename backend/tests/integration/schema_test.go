@@ -240,6 +240,13 @@ func TestSchemaAndRepositories(t *testing.T) {
 	if err != nil || integrationAdapter.apiKey != "sk-integration-placeholder" || completion.AssistantMessage.Content != "integration response" {
 		t.Fatalf("gateway completion = %+v, adapter key=%q, error=%v", completion, integrationAdapter.apiKey, err)
 	}
+	var streamEvents []gateway.StreamEvent
+	if err := gatewayService.Stream(ctx, user.ID, "integration-stream", gateway.CompletionRequest{ProviderConnectionID: secureConnection.ID, Model: "test-model", Messages: []gateway.Message{{Role: "user", Content: "hello"}}}, func(event gateway.StreamEvent) error {
+		streamEvents = append(streamEvents, event)
+		return nil
+	}); err != nil || len(streamEvents) != 3 || streamEvents[1].Text != "integration stream" {
+		t.Fatalf("gateway stream events = %+v, error=%v", streamEvents, err)
+	}
 	replacementKey := "sk-replaced-placeholder"
 	if _, err := credentialService.Update(ctx, user.ID, secureConnection.ID, nil, &replacementKey); err != nil {
 		t.Fatal(err)
@@ -312,6 +319,17 @@ func (a *fakeGatewayAdapter) ID() string { return "openai" }
 func (a *fakeGatewayAdapter) Complete(_ context.Context, apiKey string, request gateway.CompletionRequest) (gateway.CompletionResponse, error) {
 	a.apiKey = apiKey
 	return gateway.CompletionResponse{Model: request.Model, AssistantMessage: gateway.Message{Role: "assistant", Content: "integration response"}}, nil
+}
+
+func (a *fakeGatewayAdapter) Stream(_ context.Context, apiKey string, request gateway.CompletionRequest, emit func(gateway.StreamEvent) error) error {
+	a.apiKey = apiKey
+	if err := emit(gateway.StreamEvent{Type: gateway.StreamMessageStart}); err != nil {
+		return err
+	}
+	if err := emit(gateway.StreamEvent{Type: gateway.StreamContentDelta, Text: "integration stream"}); err != nil {
+		return err
+	}
+	return emit(gateway.StreamEvent{Type: gateway.StreamMessageEnd, FinishReason: "stop"})
 }
 
 func pgxPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {

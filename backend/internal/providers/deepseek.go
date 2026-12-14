@@ -31,3 +31,8 @@ func (a *DeepSeekAdapter) Complete(ctx context.Context, apiKey string, request g
 	adapter := OpenAIAdapter{client: a.client, baseURL: a.baseURL}
 	return adapter.Complete(ctx, apiKey, request)
 }
+
+func (a *DeepSeekAdapter) Stream(ctx context.Context, apiKey string, request gateway.CompletionRequest, emit func(gateway.StreamEvent) error) error {
+	adapter := OpenAIAdapter{client: a.client, baseURL: a.baseURL}
+	return adapter.Stream(ctx, apiKey, request, emit)
+}

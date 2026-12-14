@@ -11,12 +11,15 @@
         </androidx.constraintlayout.widget.ConstraintLayout>
         <ScrollView android:id="@+id/messages_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true" android:clipToPadding="false" android:paddingBottom="16dp">
             <LinearLayout android:id="@+id/messages_container" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:padding="8dp">
-                <TextView android:id="@+id/welcome_message" style="@style/TextAppearance.AIHub.HomeWelcome" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/home_welcome" />
+                <FrameLayout android:id="@+id/welcome_container" android:layout_width="250dp" android:layout_height="88dp" android:gravity="center">
+                    <com.ismlint.aihub.presentation.home.WelcomeGlowView android:id="@+id/welcome_glow" android:layout_width="match_parent" android:layout_height="match_parent" android:alpha="0.42" android:importantForAccessibility="no" />
+                    <TextView android:id="@+id/welcome_message" style="@style/TextAppearance.AIHub.HomeWelcome" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:gravity="center" android:text="@string/home_welcome" />
+                </FrameLayout>
             </LinearLayout>
         </ScrollView>
         <LinearLayout android:id="@+id/composer" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginBottom="12dp" android:background="@drawable/bg_composer" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="8dp">
             <ImageButton android:id="@+id/add_image_button" android:layout_width="44dp" android:layout_height="44dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/add_image" android:src="@drawable/ic_add_circle" app:tint="@color/auth_text" />
-            <EditText android:id="@+id/message_input" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@android:color/transparent" android:fontFamily="monospace" android:gravity="center" android:hint="@string/message_hint" android:imeOptions="actionSend" android:inputType="textCapSentences|textMultiLine" android:maxLines="3" android:textColor="@color/auth_text" android:textColorHint="@color/auth_label" android:textSize="15sp" />
+            <EditText android:id="@+id/message_input" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@android:color/transparent" android:fontFamily="monospace" android:gravity="center" android:imeOptions="actionSend" android:inputType="textCapSentences|textMultiLine" android:maxLines="3" android:textColor="@color/auth_text" android:textColorHint="@color/auth_label" android:textSize="15sp" />
             <ImageButton android:id="@+id/send_button" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/bg_send_button" android:contentDescription="@string/send_message" android:src="@drawable/ic_send" app:tint="@color/auth_button_text" />
         </LinearLayout>
     </LinearLayout>
