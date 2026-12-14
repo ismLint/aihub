@@ -9,12 +9,15 @@ import (
 	"github.com/ismlint/aihub/backend/internal/middleware"
 )
 
-func NewRouter(db handler.Pinger, logger *slog.Logger) http.Handler {
+func NewRouter(db handler.Pinger, logger *slog.Logger, authHandlers ...http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", handler.Health)
 	mux.HandleFunc("/ready", handler.Ready(db))
 	mux.HandleFunc("/api/v1", handler.Versioned)
 	mux.HandleFunc("/api/v1/", handler.Versioned)
+	if len(authHandlers) > 0 && authHandlers[0] != nil {
+		mux.Handle("/api/v1/auth/", http.StripPrefix("/api/v1/auth", authHandlers[0]))
+	}
 	return middleware.RequestID(middleware.Logging(logger)(middleware.Recovery(logger)(mux)))
 }
 

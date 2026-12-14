@@ -7,8 +7,11 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/ismlint/aihub/backend/internal/auth"
 	"github.com/ismlint/aihub/backend/internal/domain"
 	"github.com/ismlint/aihub/backend/internal/repository"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -46,7 +49,7 @@ func TestSchemaAndRepositories(t *testing.T) {
 
 	assertTables := func(expected int) {
 		var count int
-		if err := db.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('users', 'provider_connections', 'conversations', 'messages')").Scan(&count); err != nil {
+		if err := db.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('users', 'provider_connections', 'conversations', 'messages', 'sessions')").Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != expected {
@@ -54,7 +57,7 @@ func TestSchemaAndRepositories(t *testing.T) {
 		}
 	}
 
-	assertTables(4)
+	assertTables(5)
 
 	ctx := context.Background()
 	pool, err := pgxPool(ctx, databaseURL)
@@ -63,14 +66,95 @@ func TestSchemaAndRepositories(t *testing.T) {
 	}
 	defer pool.Close()
 	repositories := repository.NewPostgresRepositories(pool)
-	user, err := repositories.Users.Create(ctx, domain.User{Username: "schema-test", Email: "schema-test@example.test", PasswordHash: "argon2id-placeholder"})
+	service := auth.NewService(repositories.Users)
+	registered, err := service.Register(ctx, "registered_user", "REGISTERED@EXAMPLE.TEST", "SecurePassword123!")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repositories.Users.Create(ctx, domain.User{Username: "SCHEMA-TEST", Email: "other@example.test", PasswordHash: "argon2id-placeholder"}); !errors.Is(err, repository.ErrConflict) {
+	var persistedHash string
+	if err := db.QueryRowContext(ctx, "SELECT password_hash FROM users WHERE id = $1", registered.ID).Scan(&persistedHash); err != nil {
+		t.Fatal(err)
+	}
+	if persistedHash == "SecurePassword123!" || persistedHash == "" {
+		t.Fatal("persisted password is plaintext or empty")
+	}
+	if _, err := service.VerifyCredentials(ctx, "registered@example.test", "SecurePassword123!"); err != nil {
+		t.Fatalf("verify persisted password: %v", err)
+	}
+	tokenManager, err := auth.NewTokenManager(auth.TokenConfig{Secret: "01234567890123456789012345678901", Issuer: "integration", Audience: "integration", AccessTTL: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionService := auth.NewSessionService(repositories.Users, repositories.Sessions, tokenManager, time.Hour)
+	login, err := sessionService.Login(ctx, "registered@example.test", "SecurePassword123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var storedHash []byte
+	if err := db.QueryRowContext(ctx, "SELECT refresh_token_hash FROM sessions WHERE user_id = $1", registered.ID).Scan(&storedHash); err != nil {
+		t.Fatal(err)
+	}
+	if string(storedHash) == login.RefreshToken || len(storedHash) != 32 {
+		t.Fatal("refresh token was not stored as a SHA-256 hash")
+	}
+	rotated, err := sessionService.Refresh(ctx, login.RefreshToken)
+	if err != nil || rotated.RefreshToken == login.RefreshToken {
+		t.Fatalf("refresh rotation = %v, %v", rotated.RefreshToken, err)
+	}
+	if _, err := sessionService.Refresh(ctx, login.RefreshToken); !errors.Is(err, auth.ErrInvalidRefreshToken) {
+		t.Fatalf("reused refresh token error = %v", err)
+	}
+	concurrentLogin, err := sessionService.Login(ctx, "registered@example.test", "SecurePassword123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	var wait sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			_, refreshErr := sessionService.Refresh(ctx, concurrentLogin.RefreshToken)
+			results <- refreshErr
+		}()
+	}
+	wait.Wait()
+	close(results)
+	successes := 0
+	for refreshErr := range results {
+		if refreshErr == nil {
+			successes++
+		} else if !errors.Is(refreshErr, auth.ErrInvalidRefreshToken) {
+			t.Fatalf("concurrent refresh error = %v", refreshErr)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("concurrent refresh successes = %d, want 1", successes)
+	}
+	var sessionCount int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE user_id = $1", registered.ID).Scan(&sessionCount); err != nil {
+		t.Fatal(err)
+	}
+	if sessionCount < 2 {
+		t.Fatalf("expected persisted rotated sessions, got %d", sessionCount)
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM users WHERE id = $1", registered.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE user_id = $1", registered.ID).Scan(&sessionCount); err != nil {
+		t.Fatal(err)
+	}
+	if sessionCount != 0 {
+		t.Fatalf("expected session cascade delete, got %d", sessionCount)
+	}
+	user, err := repositories.Users.Create(ctx, domain.User{Username: "schema-test", Email: "schema-test@example.test"}, "argon2id-placeholder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repositories.Users.Create(ctx, domain.User{Username: "SCHEMA-TEST", Email: "other@example.test"}, "argon2id-placeholder"); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("duplicate username error = %v", err)
 	}
-	if _, err := repositories.Users.Create(ctx, domain.User{Username: "other", Email: "SCHEMA-TEST@EXAMPLE.TEST", PasswordHash: "argon2id-placeholder"}); !errors.Is(err, repository.ErrConflict) {
+	if _, err := repositories.Users.Create(ctx, domain.User{Username: "other", Email: "SCHEMA-TEST@EXAMPLE.TEST"}, "argon2id-placeholder"); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("duplicate email error = %v", err)
 	}
 
@@ -84,7 +168,7 @@ func TestSchemaAndRepositories(t *testing.T) {
 	if _, err := repositories.Connections.Create(ctx, domain.ProviderConnection{UserID: user.ID, Provider: "openai", Name: "personal"}); err != nil {
 		t.Fatal(err)
 	}
-	otherUser, err := repositories.Users.Create(ctx, domain.User{Username: "schema-other", Email: "schema-other@example.test", PasswordHash: "argon2id-placeholder"})
+	otherUser, err := repositories.Users.Create(ctx, domain.User{Username: "schema-other", Email: "schema-other@example.test"}, "argon2id-placeholder")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +219,10 @@ func TestSchemaAndRepositories(t *testing.T) {
 	}
 
 	if err := goose.Down(db, "../../migrations"); err != nil {
-		t.Fatalf("migrate down: %v", err)
+		t.Fatalf("migrate down sessions: %v", err)
+	}
+	if err := goose.Down(db, "../../migrations"); err != nil {
+		t.Fatalf("migrate down foundation: %v", err)
 	}
 	down = false
 	assertTables(0)

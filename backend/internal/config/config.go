@@ -10,6 +10,11 @@ type Config struct {
 	AppEnv                string
 	HTTPAddr              string
 	DatabaseURL           string
+	JWTSecret             string
+	JWTIssuer             string
+	JWTAudience           string
+	AccessTokenTTL        time.Duration
+	RefreshTokenTTL       time.Duration
 	HTTPReadTimeout       time.Duration
 	HTTPReadHeaderTimeout time.Duration
 	HTTPWriteTimeout      time.Duration
@@ -22,12 +27,21 @@ func Load() (Config, error) {
 		AppEnv:      valueOrDefault("APP_ENV", "development"),
 		HTTPAddr:    valueOrDefault("HTTP_ADDR", ":8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
+		JWTSecret:   os.Getenv("JWT_SECRET"),
+		JWTIssuer:   valueOrDefault("JWT_ISSUER", "aihub-api"),
+		JWTAudience: valueOrDefault("JWT_AUDIENCE", "aihub-client"),
 	}
 	if c.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
 	if c.HTTPAddr == "" {
 		return Config{}, fmt.Errorf("HTTP_ADDR must not be empty")
+	}
+	if len([]byte(c.JWTSecret)) < 32 {
+		return Config{}, fmt.Errorf("JWT_SECRET must be at least 32 bytes")
+	}
+	if c.JWTIssuer == "" || c.JWTAudience == "" {
+		return Config{}, fmt.Errorf("JWT_ISSUER and JWT_AUDIENCE must not be empty")
 	}
 
 	var err error
@@ -44,6 +58,12 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if c.HTTPShutdownTimeout, err = duration("HTTP_SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
+		return Config{}, err
+	}
+	if c.AccessTokenTTL, err = duration("ACCESS_TOKEN_TTL", 15*time.Minute); err != nil {
+		return Config{}, err
+	}
+	if c.RefreshTokenTTL, err = duration("REFRESH_TOKEN_TTL", 30*24*time.Hour); err != nil {
 		return Config{}, err
 	}
 	return c, nil

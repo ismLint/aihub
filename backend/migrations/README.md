@@ -1,6 +1,6 @@
 # Migrations
 
-Phase 3.1 contains the first migration, `00001_initial_schema.sql`. It creates users, provider connections, conversations and messages only. Authentication/session, catalog, credential lifecycle and audit tables are deferred.
+Phase 3.1 contains `00001_initial_schema.sql`; Phase 3.3 contains `00002_sessions.sql` for persistent refresh sessions. Migrations must be applied in order. Session refresh rotation is implemented in the repository transaction and uses row locking.
 
 Install the pinned Goose CLI version used by this project, then apply or roll back migrations:
 

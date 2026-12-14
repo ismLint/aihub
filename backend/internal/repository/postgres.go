@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/ismlint/aihub/backend/internal/domain"
@@ -15,6 +16,7 @@ import (
 
 type PostgresRepositories struct {
 	Users         UserRepository
+	Sessions      SessionRepository
 	Connections   ProviderConnectionRepository
 	Conversations ConversationRepository
 	Messages      MessageRepository
@@ -23,10 +25,66 @@ type PostgresRepositories struct {
 func NewPostgresRepositories(pool *pgxpool.Pool) PostgresRepositories {
 	return PostgresRepositories{
 		Users:         postgresUsers{pool: pool},
+		Sessions:      postgresSessions{pool: pool},
 		Connections:   postgresConnections{pool: pool},
 		Conversations: postgresConversations{pool: pool},
 		Messages:      postgresMessages{pool: pool},
 	}
+}
+
+type postgresSessions struct{ pool *pgxpool.Pool }
+
+func (r postgresSessions) Create(ctx context.Context, session Session) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO sessions (id, user_id, family_id, refresh_token_hash, expires_at) VALUES ($1, $2, $3, $4, $5)`, session.ID, session.UserID, session.FamilyID, session.RefreshTokenHash, session.ExpiresAt)
+	if err != nil {
+		return fmt.Errorf("create session: %w", mapDatabaseError(err))
+	}
+	return nil
+}
+
+func (r postgresSessions) Rotate(ctx context.Context, oldHash []byte, replacement Session) (uuid.UUID, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("begin session rotation: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var userID uuid.UUID
+	var familyID uuid.UUID
+	var expiresAt time.Time
+	var revokedAt pgtype.Timestamptz
+	err = tx.QueryRow(ctx, `SELECT user_id, family_id, expires_at, revoked_at FROM sessions WHERE refresh_token_hash = $1 FOR UPDATE`, oldHash).Scan(&userID, &familyID, &expiresAt, &revokedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, ErrInvalidSession
+		}
+		return uuid.Nil, fmt.Errorf("lock session for rotation: %w", err)
+	}
+	if revokedAt.Valid || !expiresAt.After(time.Now()) {
+		_, _ = tx.Exec(ctx, `UPDATE sessions SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP) WHERE family_id = $1`, familyID)
+		return uuid.Nil, ErrInvalidSession
+	}
+	now := time.Now()
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = $1, last_used_at = $1 WHERE refresh_token_hash = $2`, now, oldHash); err != nil {
+		return uuid.Nil, fmt.Errorf("revoke rotated session: %w", err)
+	}
+	replacement.UserID = userID
+	replacement.FamilyID = familyID
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions (id, user_id, family_id, refresh_token_hash, expires_at) VALUES ($1, $2, $3, $4, $5)`, replacement.ID, replacement.UserID, replacement.FamilyID, replacement.RefreshTokenHash, replacement.ExpiresAt); err != nil {
+		return uuid.Nil, fmt.Errorf("create rotated session: %w", mapDatabaseError(err))
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return uuid.Nil, fmt.Errorf("commit session rotation: %w", err)
+	}
+	return userID, nil
+}
+
+func (r postgresSessions) Revoke(ctx context.Context, sessionID, userID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `UPDATE sessions SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP), last_used_at = CURRENT_TIMESTAMP WHERE id = $1 AND user_id = $2`, sessionID, userID)
+	if err != nil {
+		return fmt.Errorf("revoke session: %w", err)
+	}
+	return nil
 }
 
 func mapDatabaseError(err error) error {
@@ -45,14 +103,14 @@ func mapDatabaseError(err error) error {
 
 type postgresUsers struct{ pool *pgxpool.Pool }
 
-func (r postgresUsers) Create(ctx context.Context, user domain.User) (domain.User, error) {
+func (r postgresUsers) Create(ctx context.Context, user domain.User, passwordHash string) (domain.User, error) {
 	if user.ID == uuid.Nil {
 		user.ID = uuid.New()
 	}
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO users (id, username, email, password_hash)
 		VALUES ($1, $2, $3, $4)
-		RETURNING created_at, updated_at`, user.ID, user.Username, user.Email, user.PasswordHash).
+		RETURNING created_at, updated_at`, user.ID, user.Username, user.Email, passwordHash).
 		Scan(&user.CreatedAt, &user.UpdatedAt)
 	if err != nil {
 		return domain.User{}, fmt.Errorf("create user: %w", mapDatabaseError(err))
@@ -62,12 +120,22 @@ func (r postgresUsers) Create(ctx context.Context, user domain.User) (domain.Use
 
 func (r postgresUsers) GetByID(ctx context.Context, id uuid.UUID) (domain.User, error) {
 	var user domain.User
-	err := r.pool.QueryRow(ctx, `SELECT id, username, email, password_hash, created_at, updated_at FROM users WHERE id = $1`, id).
-		Scan(&user.ID, &user.Username, &user.Email, &user.PasswordHash, &user.CreatedAt, &user.UpdatedAt)
+	err := r.pool.QueryRow(ctx, `SELECT id, username, email, created_at, updated_at FROM users WHERE id = $1`, id).
+		Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &user.UpdatedAt)
 	if err != nil {
 		return domain.User{}, fmt.Errorf("get user: %w", mapDatabaseError(err))
 	}
 	return user, nil
+}
+
+func (r postgresUsers) GetByEmail(ctx context.Context, email string) (UserCredential, error) {
+	var credential UserCredential
+	err := r.pool.QueryRow(ctx, `SELECT id, username, email, password_hash, created_at, updated_at FROM users WHERE lower(email) = lower($1)`, email).
+		Scan(&credential.User.ID, &credential.User.Username, &credential.User.Email, &credential.PasswordHash, &credential.User.CreatedAt, &credential.User.UpdatedAt)
+	if err != nil {
+		return UserCredential{}, fmt.Errorf("get user by email: %w", mapDatabaseError(err))
+	}
+	return credential, nil
 }
 
 type postgresConnections struct{ pool *pgxpool.Pool }

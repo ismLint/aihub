@@ -9,8 +9,12 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ismlint/aihub/backend/internal/auth"
 	"github.com/ismlint/aihub/backend/internal/config"
 	"github.com/ismlint/aihub/backend/internal/database"
+	"github.com/ismlint/aihub/backend/internal/handler"
+	"github.com/ismlint/aihub/backend/internal/middleware"
+	"github.com/ismlint/aihub/backend/internal/repository"
 	"github.com/ismlint/aihub/backend/internal/server"
 )
 
@@ -36,7 +40,20 @@ func run() error {
 	}
 	defer db.Close()
 
-	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger))
+	repositories := repository.NewPostgresRepositories(db)
+	tokenManager, err := auth.NewTokenManager(auth.TokenConfig{Secret: cfg.JWTSecret, Issuer: cfg.JWTIssuer, Audience: cfg.JWTAudience, AccessTTL: cfg.AccessTokenTTL})
+	if err != nil {
+		return err
+	}
+	authService := auth.NewSessionService(repositories.Users, repositories.Sessions, tokenManager, cfg.RefreshTokenTTL)
+	authHandler := handler.NewAuthHandler(authService)
+	authRoutes := http.NewServeMux()
+	authRoutes.HandleFunc("/register", handler.Register(authService))
+	authRoutes.HandleFunc("/login", authHandler.Login)
+	authRoutes.HandleFunc("/refresh", authHandler.Refresh)
+	authRoutes.Handle("/logout", middleware.Authenticate(tokenManager)(http.HandlerFunc(authHandler.Logout)))
+	authRoutes.Handle("/me", middleware.Authenticate(tokenManager)(http.HandlerFunc(authHandler.Me)))
+	httpServer := server.NewHTTPServer(cfg.HTTPAddr, cfg.HTTPReadTimeout, cfg.HTTPReadHeaderTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout, server.NewRouter(db, logger, authRoutes))
 	serverErrors := make(chan error, 1)
 	go func() {
 		logger.Info("http server starting", "addr", cfg.HTTPAddr, "env", cfg.AppEnv)
