@@ -29,6 +29,10 @@ func (s *Service) Complete(ctx context.Context, userID uuid.UUID, requestID stri
 	if err := s.saveLatestUser(ctx, userID, *conversationID, request); err != nil {
 		return gateway.CompletionResponse{}, err
 	}
+	request, err := s.withPersistedContext(ctx, userID, *conversationID, request)
+	if err != nil {
+		return gateway.CompletionResponse{}, err
+	}
 	result, err := s.gateway.Complete(ctx, userID, requestID, request)
 	if err != nil {
 		return gateway.CompletionResponse{}, err
@@ -47,6 +51,10 @@ func (s *Service) Stream(ctx context.Context, userID uuid.UUID, requestID string
 		return err
 	}
 	if err := s.saveLatestUser(ctx, userID, *conversationID, request); err != nil {
+		return err
+	}
+	request, err := s.withPersistedContext(ctx, userID, *conversationID, request)
+	if err != nil {
 		return err
 	}
 	var assistant strings.Builder
@@ -85,4 +93,27 @@ func (s *Service) saveLatestUser(ctx context.Context, userID, conversationID uui
 		}
 	}
 	return gateway.ErrInvalidRequest
+}
+
+func (s *Service) withPersistedContext(ctx context.Context, userID, conversationID uuid.UUID, request gateway.CompletionRequest) (gateway.CompletionRequest, error) {
+	history, err := s.conversations.History(ctx, userID, conversationID)
+	if err != nil {
+		return gateway.CompletionRequest{}, err
+	}
+
+	// System instructions are request-scoped and are not rewritten into the
+	// conversation on every turn. Persisted user/assistant messages are the
+	// source of truth for the dialogue; only system messages from this request
+	// are prepended. This makes the just-saved user message appear exactly once.
+	messages := make([]gateway.Message, 0, len(history)+len(request.Messages))
+	for _, message := range request.Messages {
+		if message.Role == string(domain.MessageRoleSystem) {
+			messages = append(messages, gateway.Message{Role: message.Role, Content: message.Content})
+		}
+	}
+	for _, message := range history {
+		messages = append(messages, gateway.Message{Role: string(message.Role), Content: message.Content})
+	}
+	request.Messages = messages
+	return request, nil
 }

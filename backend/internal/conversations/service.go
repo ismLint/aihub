@@ -168,6 +168,16 @@ func (s *Service) Messages(ctx context.Context, userID, conversationID uuid.UUID
 	return Page[PublicMessage]{Items: items, NextOffset: nextOffset(offset, limit, hasMore)}, nil
 }
 
+// History returns the complete owner-scoped message history for internal chat
+// orchestration. It deliberately performs the conversation ownership check
+// before reading messages so a conversation ID cannot be used as an oracle.
+func (s *Service) History(ctx context.Context, userID, conversationID uuid.UUID) ([]domain.Message, error) {
+	if _, err := s.conversations.GetByID(ctx, userID, conversationID); err != nil {
+		return nil, err
+	}
+	return s.messages.ListByConversation(ctx, conversationID)
+}
+
 func (s *Service) Append(ctx context.Context, userID, conversationID uuid.UUID, role domain.MessageRole, content string) (PublicMessage, error) {
 	if role != domain.MessageRoleUser && role != domain.MessageRoleAssistant && role != domain.MessageRoleSystem {
 		return PublicMessage{}, ErrInvalidInput
